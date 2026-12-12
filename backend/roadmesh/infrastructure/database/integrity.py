@@ -59,6 +59,12 @@ async def initialize_integrity(db):
     try:
         for name in collections:
             await db[name].create_index("id", unique=True)
+        await db.product_records.create_index([("workshop_id", 1), ("module", 1), ("created_at", -1)])
+        await db.stock_movements.create_index([("workshop_id", 1), ("request_key", 1)], unique=True,
+            partialFilterExpression={"request_key": {"$type": "string"}})
+        for name in ("work_orders", "products"):
+            await db[name].create_index([("workshop_id", 1), ("request_key", 1)], unique=True,
+                partialFilterExpression={"request_key": {"$type": "string"}})
         await db.counters.create_index("id", unique=True)
         await db.platform_service_periods.create_index([('workshop_id', 1), ('period', 1)], unique=True)
         await db.platform_service_movements.create_index([('workshop_id', 1), ('idempotency_key', 1)], unique=True)

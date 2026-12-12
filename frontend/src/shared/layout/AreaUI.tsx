@@ -9,7 +9,7 @@ import { Feedback } from "@/src/shared/ui/Feedback";
 import { radius, spacing, shadows } from "@/src/shared/theme/legacy";
 import { PortalVisualContext, usePortalStyles } from "@/src/features/portal/theme";
 import { goBack } from "@/src/shared/utils/navigation";
-import { AdminPageContext, adminContentWidth } from "@/src/shared/theme/workspace";
+import { AdminPageContext, WorkspaceVisualContext, useWorkspacePadding } from "@/src/shared/theme/workspace";
 
 export function AreaPage({ title, testID, back = true, breadcrumbs = true, children, onRefresh, refreshing = false, contentStyle, scrollRef }: { title: string; testID: string; back?: boolean; breadcrumbs?: boolean; children: React.ReactNode; onRefresh?: () => void; refreshing?: boolean; contentStyle?: StyleProp<ViewStyle>; scrollRef?: React.Ref<ScrollView> }) {
   const theme = useAppTheme();
@@ -17,12 +17,14 @@ export function AreaPage({ title, testID, back = true, breadcrumbs = true, child
   const areaStyles = useAreaStyles();
 
   const insets = useSafeAreaInsets();
-  const portal = useContext(PortalVisualContext); const admin = useContext(AdminPageContext); const { width } = useWindowDimensions();
+  const portal = useContext(PortalVisualContext); const admin = useContext(AdminPageContext);
+  const workspace = useContext(WorkspaceVisualContext);
+  const paddingHorizontal = useWorkspacePadding();
   const gap = StyleSheet.flatten([areaStyles.content, contentStyle]).gap;
   const adminGap = typeof gap === "number" ? gap : 20;
-  return <View style={[areaStyles.screen, portal && { backgroundColor: portalColors.background }]}>{!admin && (portal ? back && <Pressable testID="back-btn" accessibilityRole="button" accessibilityLabel="Voltar" onPress={goBack} style={{ minHeight: 44, paddingHorizontal: 24, justifyContent: "center" }}><Text style={{ fontSize: 28, color: portalColors.brand }}>‹</Text></Pressable> : <ScreenHeader title={title} back={back} testID={`${testID}-header`} />)}
+  return <View style={[areaStyles.screen, portal && { backgroundColor: portalColors.background }]}>{!admin && (portal ? back && <Pressable testID="back-btn" accessibilityRole="button" accessibilityLabel="Voltar" onPress={goBack} style={{ minHeight: 44, paddingHorizontal, justifyContent: "center" }}><Text style={{ fontSize: 28, color: portalColors.brand }}>‹</Text></Pressable> : <ScreenHeader title={title} back={back} testID={`${testID}-header`} />)}
     <KeyboardAvoidingView style={areaStyles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-      <ScrollView ref={scrollRef} testID={testID} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} /> : undefined} contentContainerStyle={[areaStyles.content, portal && { maxWidth: 1264, paddingHorizontal: width < 700 ? 22 : 32, paddingTop: 4, gap: 20 }, admin && { maxWidth: adminContentWidth, alignSelf: "flex-start", marginLeft: Math.max(0, (width - adminContentWidth) / 2), paddingHorizontal: width < 700 ? 16 : 24 }, { paddingBottom: insets.bottom + 40 }, contentStyle, admin && { paddingTop: 12 }]}>{admin && breadcrumbs && <View style={{ marginBottom: 5 - adminGap }}><AdminBreadcrumbs title={title} /></View>}{children}</ScrollView>
+      <ScrollView ref={scrollRef} testID={testID} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} /> : undefined} contentContainerStyle={[areaStyles.content, workspace ? { paddingHorizontal } : areaStyles.standalone, portal && { paddingTop: 4 }, { paddingBottom: insets.bottom + 40 }, contentStyle, admin && { paddingTop: 12 }]}>{admin && breadcrumbs && <View style={{ marginBottom: 5 - adminGap }}><AdminBreadcrumbs title={title} /></View>}{children}</ScrollView>
     </KeyboardAvoidingView>
   </View>;
 }
@@ -63,7 +65,8 @@ export function CredentialsNotice({ credentials, onClose }: { credentials: any; 
 }
 export const useAreaStyles = createThemedStyles((theme) => { const colors = theme.colors;  return ({
   screen: { flex: 1, backgroundColor: colors.surface }, flex: { flex: 1 },
-  content: { padding: spacing.lg, gap: 20, width: "100%", maxWidth: 1100, alignSelf: "center" },
+  content: { padding: spacing.lg, gap: 20 },
+  standalone: { width: "100%", maxWidth: 560, alignSelf: "center", paddingHorizontal: 20 },
   panel: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, padding: spacing.lg, gap: 14, ...shadows.card },
   title: { fontSize: 20, fontWeight: "700", color: colors.onSurface },
   label: { color: colors.onSurface, fontSize: 16, fontWeight: "600", lineHeight: 23 },

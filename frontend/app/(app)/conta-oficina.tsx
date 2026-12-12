@@ -1,1 +1,5 @@
-export { AccountSettings as default } from "@/src/features/auth/components/AccountSettings";
+import { AccountSettings } from "@/src/features/auth/components/AccountSettings";
+
+export default function WorkshopAccount() {
+  return <AccountSettings compact />;
+}

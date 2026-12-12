@@ -31,6 +31,7 @@ class WorkOrderItemIn(BaseModel):
     product_id: Optional[str] = None
 
 class WorkOrderIn(BaseModel):
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=150)
     client_id: str
     vehicle_id: str
     mechanic: Optional[str] = None
@@ -42,7 +43,16 @@ class WorkOrderIn(BaseModel):
 
 class ProductIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
-    reference: str = Field(min_length=1, max_length=150)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=150)
+    reference: str = Field(default="", max_length=150)
+    description: str | None = Field(default=None, max_length=1000)
+    manufacturer_reference: str | None = Field(default=None, max_length=150)
+    supplier_reference: str | None = Field(default=None, max_length=150)
+    stock_method: Literal["unit", "volume", "weight", "estimated", "untracked"] | None = None
+    stock_unit: str | None = Field(default=None, max_length=8)
+    stock_precision: int | None = Field(default=None, ge=0, le=4)
+    stock_target: float | None = Field(default=None, ge=0, le=1000000000, allow_inf_nan=False)
+    pack_quantity: float | None = Field(default=None, gt=0, le=1000000000, allow_inf_nan=False)
     name: str = Field(min_length=1, max_length=200)
     barcode: Optional[str] = None
     restock_enabled: bool = False
@@ -60,7 +70,7 @@ class ProductUpdateIn(ProductIn):
 
 class OrderItemIn(BaseModel):
     product_id: str
-    quantity: int = Field(gt=0)
+    quantity: float = Field(gt=0, le=1000000000, allow_inf_nan=False)
     unit_price: float = Field(ge=0, allow_inf_nan=False)
 
 class PurchaseOrderIn(BaseModel):

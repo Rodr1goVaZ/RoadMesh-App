@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
 import { goBack } from "@/src/shared/utils/navigation";
 import React, { useState } from "react";
@@ -16,6 +17,7 @@ export default function NewClient() {
   const colors = theme.colors;
 
   const insets = useSafeAreaInsets();
+  const paddingHorizontal = useWorkspacePadding();
   const qc = useQueryClient();
   const [client, setClient] = useState({ name: "", nif: "", phone: "", email: "", address: "" });
   const [loading, setLoading] = useState(false);
@@ -36,7 +38,7 @@ export default function NewClient() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title="Novo Cliente" back testID="new-client-header" />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: 12, paddingBottom: insets.bottom + 100 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: 12, paddingBottom: insets.bottom + 100 }} keyboardShouldPersistTaps="handled">
           <ClientFields value={client} onChange={setClient} />
           <Button title="Guardar" onPress={submit} loading={loading} testID="client-save" />
         </ScrollView>

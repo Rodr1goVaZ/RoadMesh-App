@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { hasFeature } from "@/src/core/auth/company-features";
@@ -24,6 +25,7 @@ export default function ClientDetail() {
   const theme = useAppTheme();
   const colors = theme.colors;
   const styles = useStyles();
+  const paddingHorizontal = useWorkspacePadding();
 
   const { user, support } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -58,7 +60,7 @@ export default function ClientDetail() {
         ))}
       </View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: spacing.md, paddingBottom: insets.bottom + 40 }}>
         {tab === "contactos" && (
           <View style={styles.card}>
             <Row label="Nome" value={data.name} />

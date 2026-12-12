@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useListState } from "@/src/shared/hooks/useListState";
 import React from "react";
@@ -14,6 +15,7 @@ export default function Clientes() {
   const theme = useAppTheme();
   const colors = theme.colors;
   const styles = useStyles();
+  const paddingHorizontal = useWorkspacePadding();
 
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useListState("index-search", "");
@@ -24,7 +26,7 @@ export default function Clientes() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+      <View style={[styles.header, { paddingHorizontal, paddingTop: insets.top + 12 }]}>
         <Text style={styles.title}>Clientes</Text>
         <View style={styles.searchBox}>
           <TextInput
@@ -38,7 +40,7 @@ export default function Clientes() {
       <FlatList
         data={data}
         keyExtractor={(x: any) => x.id}
-        contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: 10, paddingBottom: 100 }}
+        contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: 10, paddingBottom: 100 }}
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
         ListEmptyComponent={<EmptyState icon="👥" title="Nenhum cliente" message="Adicione o primeiro cliente para começar" actionLabel="+ Novo Cliente" onAction={() => router.push("/(app)/clientes/new")} />}
         renderItem={({ item }) => (
@@ -57,7 +59,7 @@ export default function Clientes() {
   );
 }
 const useStyles = createThemedStyles((theme) => { const colors = theme.colors; return ({
-  header: { backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingBottom: 8, gap: 8 },
+  header: { backgroundColor: colors.surface, paddingBottom: 8, gap: 8 },
   title: { fontSize: 22, fontWeight: "800", color: colors.onSurface },
   searchBox: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12 },
   searchInput: { paddingVertical: 10, fontSize: 14, color: colors.onSurface },

@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { ClientVehicleFields } from "@/src/shared/pickers/RelationPicker";
 import { useAuth } from "@/src/core/auth/AuthProvider";
@@ -20,6 +21,7 @@ export default function NewQuote() {
   const styles = useStyles();
 
   const insets = useSafeAreaInsets();
+  const paddingHorizontal = useWorkspacePadding();
   const qc = useQueryClient();
   const { user, support } = useAuth(); const manager = !!user?.can_manage_workshop || !!support;
   const { data: settings } = useQuery({ queryKey: ["workshop-settings"], queryFn: () => api.get("/workshop/settings") });
@@ -55,7 +57,7 @@ export default function NewQuote() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title="Novo Orçamento" back />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: 12, paddingBottom: insets.bottom + 100 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: 12, paddingBottom: insets.bottom + 100 }} keyboardShouldPersistTaps="handled">
           <View style={styles.card}>
             <ClientVehicleFields clientId={clientId} onClient={setClientId} onVehicle={setVehicleId} />
           </View>

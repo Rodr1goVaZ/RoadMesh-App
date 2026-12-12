@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
 import { goBack } from "@/src/shared/utils/navigation";
 import React, { useState } from "react";
@@ -17,6 +18,7 @@ export default function NewVehicle() {
   const colors = theme.colors;
 
   const insets = useSafeAreaInsets();
+  const paddingHorizontal = useWorkspacePadding();
   const qc = useQueryClient();
   const { client_id } = useLocalSearchParams<{ client_id: string }>();
   const [plate, setPlate] = useState("");
@@ -46,7 +48,7 @@ export default function NewVehicle() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title="Nova Viatura" back />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: 12, paddingBottom: insets.bottom + 100 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: 12, paddingBottom: insets.bottom + 100 }} keyboardShouldPersistTaps="handled">
           <Input label="Matrícula *" value={plate} onChangeText={setPlate} autoCapitalize="characters" testID="v-plate" />
           <Input label="Marca *" value={make} onChangeText={setMake} testID="v-make" />
           <Input label="Modelo *" value={model} onChangeText={setModel} testID="v-model" />

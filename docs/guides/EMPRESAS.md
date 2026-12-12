@@ -60,3 +60,17 @@ ambiente limpo. Para repor os exemplos intencionalmente, usar
 esta limpeza em produção nem adaptar o endereço para uma base remota.
 
 `.demo/`, `.env`, `ACESSOS-TESTES.md` e backups privados ficam fora do Git.
+
+
+## RaRo Stock
+
+1. Arranque o ambiente local através de `Iniciar-Local.cmd` ou `dev.ps1`. Abra a interface em [localhost:8081](http://localhost:8081) e entre como responsável de uma oficina com Stocks ativo.
+2. Em **Stock**, use o botão de adicionar para criar um artigo. Escolha **Unidade**, **Volume**, **Peso**, **Estimado** ou **Sem controlo individual**. Em **Mais detalhes**, pode definir referências, alvo e quantidade por embalagem. Encontre o artigo por nome, referência ou código de barras. Use **Fornecedores** para abrir o registo existente.
+3. Abra o artigo e escolha **Registar movimento**. Uma entrada de 10 seguida de uma saída de 3 deixa 7 em stock. Consulte o histórico no artigo ou em **Movimentos**. Use **Estornar** no histórico global para corrigir um movimento manual. No detalhe do artigo pode arquivar ou reativar o registo.
+4. Na ordem de serviço, escolha um artigo do catálogo e indique a quantidade. Ao concluir a ordem, os artigos com método configurado são consumidos uma vez. Artigos sem controlo podem ser usados como materiais. Os artigos legados conservam o momento de consumo anterior. Para devolver material de uma ordem concluída que já tenha documentos emitidos, registe uma devolução e associe essa ordem no formulário de movimentos. Se a ordem ainda puder ser editada, corrija as quantidades na própria ordem.
+5. Em **Inventários**, dê um nome à contagem e selecione os artigos. Registe as quantidades, guarde para revisão e confirme as divergências. Uma alteração de saldo durante a contagem exige iniciar nova sessão. **Exportar artigos filtrados** usa os filtros do catálogo. O CSV destina-se à operação da oficina.
+6. Em **Stock → Modalidade**, ative Pro para abrir **Armazéns e localizações**, **Reposição** e **Histórico e relatórios**. Crie primeiro um armazém e depois, se necessário, uma localização filha. Para transferir stock, selecione o artigo, a origem, o destino e a quantidade. Os movimentos manuais e as receções permitem escolher a localização. A contagem pode abranger uma localização ou o saldo global.
+7. Em **Reposição**, defina o alvo no artigo para obter uma quantidade sugerida. A proposta usa o fornecedor registado, considera quantidades já propostas ou pendentes de receção e arredonda à embalagem configurada. Ajuste a proposta, guarde e valide. Na encomenda, escolha o artigo manualmente ou pelo código de barras e confirme cada receção. A validação da proposta é interna. O saldo só aumenta com a receção.
+8. Em **Histórico e relatórios**, filtre os movimentos e exporte o CSV do histórico ou da valorização. A valorização corresponde ao saldo atual. Os filtros de data aplicam-se aos movimentos e divergências. Saldos com custo incompleto são identificados na lista.
+
+Para voltar a Basic, transfira os saldos das outras localizações para o **Stock principal**. As encomendas legadas e as receções pendentes continuam acessíveis ao responsável. O histórico e as localizações são preservados.

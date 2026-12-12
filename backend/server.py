@@ -33,6 +33,12 @@ from roadmesh.modules.auth.recovery import register_recovery
 from roadmesh.modules.stand.routes import register_stand_routes
 from roadmesh.modules.products.routes import register_product_routes, initialize_products
 from roadmesh.domain.business_rules import prevent_duplicate, validate_prices, text, year_scope, fingerprint, sale_from_margin
+from roadmesh.modules.operations.stock import (
+    check_quantity, movement_view, product_view, register_stock, stock_state, validate_product_settings,
+)
+from roadmesh.modules.operations.stock_pro import (
+    DEFAULT_LOCATION, apply_cost, balance_update, register_stock_pro, require_stock_pro, is_stock_pro,
+)
 from roadmesh.modules.operations.service import register_operations, ensure_charge, consider_restock, receive_order, Receipt, ensure_supplier
 
 ROOT_DIR = Path(__file__).parent
@@ -290,7 +296,7 @@ async def delete_vehicle(vehicle_id: str, user: CompanyUser):
 
 
 # ----------------------------- work orders -----------------------------
-async def validate_order_relations(data, user, session=None):
+async def validate_order_relations(data, user, session=None, previous_items=()):
     if not await db.clients.find_one_and_update(
         tenant_filter(user, {"id": data.client_id}),
         {"$inc": {"reference_revision": 1}},
@@ -305,16 +311,24 @@ async def validate_order_relations(data, user, session=None):
         session=session,
     ):
         raise HTTPException(404, "Viatura não encontrada para este cliente")
+    previous_products = {item.get("product_id") for item in previous_items}
     for item in data.items:
-        if item.product_id and is_modular(user) and "inventory" not in enabled_features(user):
+        if not item.product_id:
+            continue
+        if is_modular(user) and "inventory" not in enabled_features(user):
             raise HTTPException(403, "Ative a gestão de stocks para usar produtos do inventário.")
-        if item.product_id and not await db.products.find_one_and_update(
+        product = await db.products.find_one_and_update(
             tenant_filter(user, {"id": item.product_id}),
             {"$inc": {"reference_revision": 1}},
-            projection={"_id": 0, "id": 1},
+            projection={"_id": 0, "archived": 1, "stock_method": 1, "stock_precision": 1},
+            return_document=ReturnDocument.AFTER,
             session=session,
-        ):
+        )
+        if not product:
             raise HTTPException(404, "Produto não encontrado nesta oficina")
+        if product.get("archived") and item.product_id not in previous_products:
+            raise HTTPException(409, "O artigo está arquivado.")
+        check_quantity(product, item.quantity)
 
 
 def compute_totals(items: list) -> dict:
@@ -399,46 +413,101 @@ def stock_deltas(items: list) -> dict[str, float]:
     return {key:float(value) for key,value in deltas.items()}
 
 
-async def apply_stock_delta(user: dict, product_id: str, delta: float, reason: str, session=None, **references) -> None:
+async def apply_stock_delta(user: dict, product_id: str, delta, reason: str, session=None, **references):
     """Apply one auditable movement. Positive delta adds stock; negative removes it."""
-    if not delta:
+    transfer = references.pop("transfer_quantity", None)
+    if not delta and transfer is None:
         return
+    incoming_cost = references.pop("incoming_cost", None)
+    location = references.get("location_id") or DEFAULT_LOCATION
+    destination = references.get("destination_id")
+    if location != DEFAULT_LOCATION or (destination and destination != DEFAULT_LOCATION):
+        # Serialize changes to allocated balances with modality changes.
+        await db.workshops.update_one({"id": user["workshop_id"]}, {"$inc": {"stock_request_revision": 1}}, session=session)
+        await require_stock_pro(db, user, session)
     scope = tenant_filter(user, {"id": product_id})
     product = await db.products.find_one_and_update(scope,{"$inc":{"stock_revision":1}},
-        return_document=ReturnDocument.AFTER,projection={"_id":0,"stock":1,"name":1},session=session)
+        return_document=ReturnDocument.AFTER, projection={"_id": 0}, session=session)
     if not product:
         raise HTTPException(404,"Produto não encontrado nesta oficina")
+    if product.get("stock_method") == "untracked":
+        if transfer is not None:
+            raise HTTPException(409, "O artigo não tem controlo de stock.")
+        return
+    check_quantity(product, transfer if transfer is not None else delta)
     change = Decimal(str(delta))
     balance = Decimal(str(product["stock"])) + change
     if balance < 0:
-        raise HTTPException(409,"Stock insuficiente para esta operação.")
-    delta = float(change)
-    await db.products.update_one(scope,{"$set":{"stock":float(balance),"updated_at":now_iso()}},session=session)
-    await db.stock_movements.insert_one(
-        {
-            "id": new_id(),
-            "workshop_id": user["workshop_id"],
-            "product_id": product_id,
-            "actor_id": user["id"],
-            "actor_name": user["name"],
-            "product_name": product.get("name"),
-            "delta": delta,
-            "reason": reason,
-            **references,
-            "created_at": now_iso(),
-        },
-        session=session,
-    )
+        raise HTTPException(409, "Stock insuficiente para esta operação.")
+    allocations = balance_update(product, -transfer if transfer is not None else change, location, destination)
+    kind = references.get("kind", "consumption" if delta < 0 else "return")
+    basis, unit_cost = apply_cost(product, change, balance, kind, incoming_cost)
+    await db.products.update_one(scope, {"$set": {"stock": float(balance), "updated_at": now_iso(),
+        "stock_locations": allocations, "stock_cost_basis": basis}}, session=session)
+    movement = {
+        "id": new_id(),
+        "workshop_id": user["workshop_id"],
+        "product_id": product_id,
+        "actor_id": user["id"],
+        "actor_name": user["name"],
+        "product_name": product.get("name"),
+        "delta": float(change),
+        "quantity": float(transfer if transfer is not None else abs(change)),
+        "direction": "internal" if transfer is not None else "in" if delta > 0 else "out",
+        "location_id": location,
+        "unit_cost": unit_cost,
+        "balance": float(balance),
+        "unit": product.get("stock_unit"),
+        "supplier": product.get("supplier"),
+        "kind": "consumption" if delta < 0 else "return",
+        "origin": "work_order" if references.get("work_order_id") else "purchase_order" if references.get("purchase_order_id") else "manual",
+        "reason": reason,
+        **references,
+        "created_at": now_iso(),
+    }
+    await db.stock_movements.insert_one(movement, session=session)
+    movement.pop("_id", None)
+    if transfer is None and not references.get("purchase_order_id"):
+        await consider_restock(db, user, product_id, session)
+    return movement
 
-    await consider_restock(db,user,product_id,session)
 
-async def apply_work_order_stock(
-    user: dict, items: list, multiplier: float, work_order_id: str, reason: str, session=None
-) -> None:
-    for product_id, quantity in stock_deltas(items).items():
-        await apply_stock_delta(
-            user, product_id, -quantity * multiplier, reason, work_order_id=work_order_id, session=session
-        )
+async def work_order_stock_target(user, items, status, session):
+    target = stock_deltas(items)
+    for product_id in list(target):
+        product = await db.products.find_one(tenant_filter(user, {"id": product_id}), {"_id": 0}, session=session)
+        if not product:
+            raise HTTPException(404, "Artigo não encontrado nesta oficina.")
+        method = product.get("stock_method")
+        if method == "untracked":
+            target.pop(product_id)
+            continue
+        check_quantity(product, target[product_id])
+        if method and status != "concluido":
+            target.pop(product_id)
+    return target
+
+
+async def reconcile_work_order_stock(user, wo_id, number, old, new, session):
+    for product_id in sorted(set(old) | set(new)):
+        difference = Decimal(str(old.get(product_id, 0))) - Decimal(str(new.get(product_id, 0)))
+        incoming_cost = None
+        if difference > 0:
+            moves = await db.stock_movements.find(tenant_filter(user, {"product_id": product_id, "work_order_id": wo_id}),
+                {"_id": 0}, session=session).sort("created_at", -1).to_list(None)
+            remaining = difference
+            total = Decimal(0)
+            for move in moves:
+                quantity = min(remaining, -Decimal(str(move["delta"])))
+                if move.get("unit_cost") is None:
+                    break
+                remaining -= quantity
+                total += quantity * Decimal(str(move["unit_cost"]))
+                if not remaining:
+                    incoming_cost = total / difference
+                    break
+        await apply_stock_delta(user, product_id, difference, f"Materiais OS {number}",
+            work_order_id=wo_id, session=session, incoming_cost=incoming_cost)
 
 
 async def _enrich_wo(wo: dict, session=None) -> dict:
@@ -450,6 +519,7 @@ async def _enrich_wo(wo: dict, session=None) -> dict:
         {"_id": 0, "license_plate": 1, "make": 1, "model": 1},
         session=session,
     )
+    wo.pop("request_hash", None)
     wo["client_name"] = client["name"] if client else ""
     wo["vehicle_label"] = f"{vehicle['make']} {vehicle['model']}" if vehicle else ""
     wo["license_plate"] = vehicle["license_plate"] if vehicle else ""
@@ -467,6 +537,7 @@ async def enrich_work_orders(docs: list, user: dict) -> list:
     names = {c["id"]: c["name"] for c in clients}
     by_vehicle = {v["id"]: v for v in vehicles}
     for doc in docs:
+        doc.pop("request_hash", None)
         vehicle = by_vehicle.get(doc["vehicle_id"], {})
         if vehicle.get("client_id") != doc["client_id"]:
             vehicle = {}
@@ -509,6 +580,15 @@ async def list_wo(
 @api.post("/work-orders", status_code=201)
 async def create_wo(data: WorkOrderIn, user: CurrentUser):
     async def operation(session):
+        digest = fingerprint(data.model_dump(mode="json", exclude={"idempotency_key"}))
+        if data.idempotency_key:
+            await db.workshops.update_one({"id": user["workshop_id"]}, {"$inc": {"work_order_request_revision": 1}}, session=session)
+            previous = await db.work_orders.find_one(tenant_filter(user, {"request_key": data.idempotency_key}), {"_id": 0}, session=session)
+            if previous:
+                if previous.get("request_hash") != digest:
+                    raise HTTPException(409, "Já foi criada uma ordem de serviço com esta referência de pedido.")
+                previous.pop("request_hash", None)
+                return await _enrich_wo(previous, session=session)
         await validate_prices(db,access,user,data.items,session)
         await validate_order_relations(data, user, session=session)
         number = await next_work_order_number(user, session=session)
@@ -531,9 +611,13 @@ async def create_wo(data: WorkOrderIn, user: CurrentUser):
             "updated_at": now_iso(),
             "completed_at": now_iso() if data.status == "concluido" else None,
         }
+        doc["stock_applied"] = await work_order_stock_target(user, items, data.status, session)
+        if data.idempotency_key:
+            doc.update(request_key=data.idempotency_key, request_hash=digest)
         await db.work_orders.insert_one(doc, session=session)
-        await apply_work_order_stock(user, items, 1, doc["id"], f"Utilizado OS {number}", session=session)
+        await reconcile_work_order_stock(user, doc["id"], number, {}, doc["stock_applied"], session)
         doc.pop("_id", None)
+        doc.pop("request_hash", None)
         return await _enrich_wo(doc, session=session)
 
     return await transact(db, operation)
@@ -561,7 +645,7 @@ async def update_wo(wo_id: str, data: WorkOrderIn, user: CurrentUser):
         ):
             raise HTTPException(409, "Esta OS já tem documentos emitidos e não pode ser alterada")
         await validate_prices(db,access,user,data.items,session,existing.get("items",[]))
-        await validate_order_relations(data, user, session=session)
+        await validate_order_relations(data, user, session=session, previous_items=existing.get("items", []))
         items = [{"id": new_id(), **it.model_dump(), "description":it.description.strip() or ("Mão de obra" if it.item_type == "mao_de_obra" else "Peça")} for it in data.items]
         totals = compute_totals(items)
         upd = {
@@ -576,6 +660,7 @@ async def update_wo(wo_id: str, data: WorkOrderIn, user: CurrentUser):
             **totals,
             "updated_at": now_iso(),
         }
+        upd["stock_applied"] = await work_order_stock_target(user, items, data.status, session)
         upd["completed_at"] = (existing.get("completed_at") or now_iso()) if data.status == "concluido" else None
         change = {"$set": upd}
         if existing["status"] != data.status:
@@ -585,13 +670,8 @@ async def update_wo(wo_id: str, data: WorkOrderIn, user: CurrentUser):
             await access.audit(user, "work_order.reopened" if reopening else "work_order.status_changed",
                 user["workshop_id"], wo_id, details=event, session=session)
         await db.work_orders.update_one(tenant_filter(user, {"id": wo_id}), change, session=session)
-        old_deltas, new_deltas = stock_deltas(existing.get("items", [])), stock_deltas(items)
-        for product_id in set(old_deltas) | set(new_deltas):
-            # New quantity minus old quantity: a positive difference consumes stock.
-            difference = float(Decimal(str(new_deltas.get(product_id, 0))) - Decimal(str(old_deltas.get(product_id, 0))))
-            await apply_stock_delta(
-                user, product_id, -difference, f"Ajuste OS {existing['number']}", work_order_id=wo_id, session=session
-            )
+        previous = existing.get("stock_applied", stock_deltas(existing.get("items", [])))
+        await reconcile_work_order_stock(user, wo_id, existing["number"], previous, upd["stock_applied"], session)
         return {"ok": True}
 
     return await transact(db, operation)
@@ -610,14 +690,8 @@ async def delete_wo(wo_id: str, user: CurrentUser):
         ):
             raise HTTPException(409, "Esta OS já tem documentos emitidos e não pode ser apagada")
         await db.work_orders.delete_one(tenant_filter(user, {"id": wo_id}), session=session)
-        await apply_work_order_stock(
-            user,
-            existing.get("items", []),
-            -1,
-            wo_id,
-            f"Reposição por eliminação OS {existing['number']}",
-            session=session,
-        )
+        previous = existing.get("stock_applied", stock_deltas(existing.get("items", [])))
+        await reconcile_work_order_stock(user, wo_id, existing["number"], previous, {}, session)
         await access.audit(user, "work_order.deleted", user["workshop_id"], wo_id,
             details={"previous_status": existing["status"], "snapshot": existing}, session=session)
         return {"ok": True}
@@ -627,8 +701,13 @@ async def delete_wo(wo_id: str, user: CurrentUser):
 
 # ----------------------------- products (stock) -----------------------------
 @api.get("/products")
-async def list_products(user: CurrentUser, search: str = "", category: Optional[str] = None, barcode: str | None = None):
-    q = tenant_filter(user)
+async def list_products(user: CurrentUser, search: str = "", category: Optional[str] = None, barcode: str | None = None,
+        supplier: str | None = None, archived: bool = False, low: bool = False, skip: int = 0, limit: int = 2000):
+    if skip < 0 or not 1 <= limit <= 2000:
+        raise HTTPException(422, "Paginação inválida.")
+    q = tenant_filter(user, {"archived": True if archived else {"$ne": True}})
+    if supplier:
+        q["supplier"] = supplier
     if barcode is not None:
         from roadmesh.domain.business_rules import identity
         q["barcode_key"] = identity(barcode)
@@ -636,21 +715,39 @@ async def list_products(user: CurrentUser, search: str = "", category: Optional[
         q["category"] = category
     if search:
         rx = {"$regex": re.escape(search), "$options": "i"}
-        q["$or"] = [{"name": rx}, {"reference": rx}, {"supplier": rx}]
-    return await db.products.find(q, {"_id": 0}).sort("name", 1).to_list(2000)
+        q["$or"] = [{key: rx} for key in ("name", "reference", "manufacturer_reference", "barcode", "supplier")]
+    manager = await access.is_workshop_manager(user)
+    cursor = db.products.find(q, {"_id": 0}).sort([("name", 1), ("id", 1)])
+    if low:
+        rows = [p for p in await cursor.to_list(None) if stock_state(p) in {"low", "empty"}][skip:skip + limit]
+    else:
+        rows = await cursor.skip(skip).limit(limit).to_list(limit)
+    return [product_view(p, manager) for p in rows]
 
 
 @api.post("/products", status_code=201)
 async def create_product(data: ProductIn, user: CurrentUser):
     async def operation(session):
         await access.require_workshop_manager(user,session)
+        fields = data.model_dump(exclude={"idempotency_key"})
+        digest = fingerprint(fields)
+        if data.idempotency_key:
+            await db.workshops.update_one({"id": user["workshop_id"]}, {"$inc": {"stock_request_revision": 1}}, session=session)
+            previous = await db.products.find_one(tenant_filter(user, {"request_key": data.idempotency_key}), {"_id": 0}, session=session)
+            if previous:
+                if previous.get("request_hash") != digest:
+                    raise HTTPException(409, "A referência do pedido já foi usada para criar outro artigo.")
+                return product_view(previous, True)
         doc = {
             "id": new_id(),
             "workshop_id": user["workshop_id"],
-            **data.model_dump(),
+            **fields,
             "created_at": now_iso(),
             "updated_at": now_iso(),
         }
+        if data.idempotency_key:
+            doc.update(request_key=data.idempotency_key, request_hash=digest)
+        validate_product_settings(doc)
         if data.profit_margin is not None:
             doc["sale_price"] = float(sale_from_margin(data.purchase_price,data.profit_margin))
         doc.pop("profit_margin",None)
@@ -660,11 +757,12 @@ async def create_product(data: ProductIn, user: CurrentUser):
         opening_stock = doc["stock"]
         doc["stock"] = 0
         await db.products.insert_one(doc, session=session)
-        await apply_stock_delta(user, doc["id"], opening_stock, "Stock inicial", session=session)
+        await apply_stock_delta(user, doc["id"], opening_stock, "Stock inicial", session=session,
+            kind="opening", origin="catalogue", incoming_cost=doc["purchase_price"] or None)
         await consider_restock(db,user,doc["id"],session)
         doc["stock"] = opening_stock
         doc.pop("_id", None)
-        return doc
+        return product_view(doc, True)
 
     return await transact(db, operation)
 
@@ -674,9 +772,15 @@ async def get_product(pid: str, user: CurrentUser):
     doc = await db.products.find_one(tenant_filter(user, {"id": pid}), {"_id": 0})
     if not doc:
         raise HTTPException(404, "Produto não encontrado")
-    doc["movements"] = await db.stock_movements.find(
+    manager = await access.is_workshop_manager(user)
+    cost_basis = doc.get("stock_cost_basis")
+    doc = product_view(doc, manager)
+    pro_manager = manager and await is_stock_pro(db, user)
+    if pro_manager:
+        doc["stock_cost_basis"] = cost_basis
+    doc["movements"] = [movement_view(m, pro_manager) for m in await db.stock_movements.find(
         tenant_filter(user, {"product_id": pid}), {"_id": 0}
-    ).sort("created_at", -1).to_list(200)
+    ).sort("created_at", -1).to_list(200)]
     return doc
 
 
@@ -688,19 +792,32 @@ async def update_product(pid: str, data: ProductUpdateIn, user: CurrentUser):
         existing = await db.products.find_one(scope, {"_id": 0}, session=session)
         if not existing:
             raise HTTPException(404, "Produto não encontrado")
-        if text(data.supplier) != text(existing.get('supplier')) and await db.purchase_orders.find_one(
+        if "supplier" in data.model_fields_set and text(data.supplier) != text(existing.get('supplier')) and await db.purchase_orders.find_one(
             tenant_filter(user,{'status':{'$in':['rascunho','por_validar','pendente','parcial']},'items.product_id':pid}),{'_id':0,'id':1},session=session):
             raise HTTPException(409,'O produto tem encomendas abertas. Remova-o dos rascunhos ou cancele as encomendas antes de mudar de fornecedor.')
-        update = {**data.model_dump(exclude={"stock"}), "workshop_id":user["workshop_id"]}
+        update = {**data.model_dump(exclude_unset=True, exclude={"stock", "idempotency_key"}), "workshop_id": user["workshop_id"]}
+        candidate = {**existing, **update}
+        validate_product_settings(candidate)
+        fields = ("stock_method", "stock_unit", "stock_precision")
+        if any(existing.get(field) != candidate.get(field) for field in fields):
+            if existing["stock"] or await db.stock_movements.find_one(tenant_filter(user, {"product_id": pid}), session=session):
+                raise HTTPException(409, "O artigo tem saldo ou histórico. Reconcilie e arquive o artigo antes de o substituir por outro com o novo método.")
+            for collection in ("work_orders", "quotes", "purchase_orders"):
+                if await db[collection].find_one(tenant_filter(user, {"items.product_id": pid}), session=session):
+                    raise HTTPException(409, "O artigo já é usado em documentos.")
+            update["stock_revision"] = existing.get("stock_revision", 0) + 1
+        if data.stock is not None and candidate.get("stock_method") and data.stock != existing["stock"]:
+            raise HTTPException(422, "Registe um movimento com motivo para ajustar o stock.")
         if data.profit_margin is not None:
-            update["sale_price"] = float(sale_from_margin(data.purchase_price,data.profit_margin))
+            update["sale_price"] = float(sale_from_margin(candidate["purchase_price"], data.profit_margin))
         update.pop("profit_margin",None)
-        await prevent_duplicate(db,"products",update,session,exclude=pid)
-        update["supplier_key"] = text(update.get("supplier"))
+        await prevent_duplicate(db, "products", candidate, session, exclude=pid)
+        update.update(reference_key=candidate["reference_key"], barcode_key=candidate["barcode_key"])
+        update["supplier_key"] = text(candidate.get("supplier"))
         await ensure_supplier(db,user,update.get("supplier"),session)
         await db.products.update_one(scope, {"$set": {**update, "updated_at": now_iso()}}, session=session)
         if data.stock is not None:
-            await apply_stock_delta(user, pid, data.stock - existing["stock"], "Ajuste manual de stock", session=session)
+            await apply_stock_delta(user, pid, Decimal(str(data.stock)) - Decimal(str(existing["stock"])), "Ajuste manual de stock", session=session)
         await consider_restock(db,user,pid,session)
         await access.audit(user,"product.updated",user["workshop_id"],pid,details={"before":existing,"after":update},session=session)
         return {"ok": True}
@@ -715,6 +832,10 @@ async def delete_product(pid: str, user: CurrentUser):
         product = await db.products.find_one(tenant_filter(user, {"id": pid}), {"_id": 0, "id": 1}, session=session)
         if not product:
             raise HTTPException(404, "Produto não encontrado")
+        if await db.stock_movements.find_one(tenant_filter(user, {"product_id": pid}), session=session):
+            await db.products.update_one(tenant_filter(user, {"id": pid}),
+                {"$set": {"archived": True}, "$inc": {"stock_revision": 1}}, session=session)
+            return {"ok": True, "archived": True}
         used_in_wo = await db.work_orders.find_one(
             tenant_filter(user, {"items.product_id": pid}), {"_id": 0, "id": 1}, session=session
         )
@@ -737,6 +858,7 @@ async def delete_product(pid: str, user: CurrentUser):
 # ----------------------------- purchase orders (encomendas) -----------------------------
 @api.get("/purchase-orders")
 async def list_po(user: CurrentUser, year: int | None = None):
+    await access.require_workshop_manager(user)
     return await db.purchase_orders.find({**tenant_filter(user),**year_scope(year)}, {"_id": 0}).sort("created_at", -1).to_list(1000)
 
 
@@ -760,11 +882,19 @@ async def create_po(data: PurchaseOrderIn, user: CurrentUser):
             prod = await db.products.find_one_and_update(
                 tenant_filter(user, {"id": it.product_id}),
                 {"$inc": {"reference_revision": 1}},
-                projection={"_id": 0, "name": 1, "reference": 1, "supplier":1, "vat_rate":1},
+                projection={"_id": 0, "name": 1, "reference": 1, "supplier": 1, "vat_rate": 1,
+                    "stock_method": 1, "stock_precision": 1, "archived": 1},
                 session=session,
             )
             if not prod:
                 raise HTTPException(404, "Produto não encontrado nesta oficina")
+            if prod.get("archived"):
+                raise HTTPException(409, "O artigo está arquivado.")
+            if prod.get("stock_method"):
+                await require_stock_pro(db, user, session)
+                check_quantity(prod, it.quantity)
+            elif it.quantity != int(it.quantity):
+                raise HTTPException(422, "Artigos legados requerem encomendas em quantidades inteiras.")
             if prod.get('supplier') and text(prod['supplier']) != text(data.supplier):
                 raise HTTPException(422,'Separe os produtos por fornecedor em encomendas diferentes.')
             items.append(
@@ -1008,8 +1138,9 @@ async def convert_quote_to_wo(qid: str, user: CurrentUser):
             {"$set": {"converted_work_order_id": wo["id"], "updated_at": now_iso()}},
             session=session,
         )
+        wo["stock_applied"] = await work_order_stock_target(user, wo["items"], wo["status"], session)
         await db.work_orders.insert_one(wo, session=session)
-        await apply_work_order_stock(user, wo["items"], 1, wo["id"], f"Utilizado OS {wo['number']}", session=session)
+        await reconcile_work_order_stock(user, wo["id"], wo["number"], {}, wo["stock_applied"], session)
         wo.pop("_id", None)
         return await _enrich_wo(wo, session=session)
 
@@ -1191,6 +1322,8 @@ register_admin_routes(api, db, access)
 register_portal_routes(api, db, access)
 register_media_routes(api, db, access)
 register_operations(api, db, access)
+register_stock(api, db, access, apply_stock_delta)
+register_stock_pro(api, db, access, apply_stock_delta)
 register_history(api, db, access)
 register_recovery(api, access)
 register_stand_routes(api, db, access)

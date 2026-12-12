@@ -7,7 +7,7 @@ import { companyModules, companyHome } from "@/src/core/auth/company-modules";
 import { useAuth, homeFor } from "@/src/core/auth/AuthProvider";
 import { SupportBanner } from "@/src/shared/layout/SupportBanner";
 import { WorkspaceVisualContext } from "@/src/shared/theme/workspace";
-import { WorkspaceHeader, WorkspaceNavigation, WorkspaceLink } from "@/src/shared/layout/WorkspaceChrome";
+import { WorkspaceBody, WorkspaceHeader, WorkspaceNavigation, WorkspaceLink } from "@/src/shared/layout/WorkspaceChrome";
 import { featureForScreen, hasFeature } from "@/src/core/auth/company-features";
 const allItems: WorkspaceLink[] = [
   { label: "Início", href: "/(app)/inicio", icon: "home-outline", activeIcon: "home", testID: "workshop-tab-home", matches: ["(app)/inicio"] },
@@ -34,27 +34,29 @@ export default function AppLayout() {
     <SupportBanner />
     <WorkspaceHeader items={items} profileHref={user.role === "admin" ? "/(admin)/conta" : "/(app)/conta-oficina"} actionHref={hasFeature(company, "appointments") ? "/(app)/marcacoes" : undefined} actionLabel="Ver marcações dos clientes" testID="workshop-header" />
     {!mobile && <ModuleSwitch current="workshop" />}
-    <Tabs backBehavior="history" tabBar={() => mobile ? <><ModuleSwitch current="workshop" /><WorkspaceNavigation items={items} mobile /></> : null} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: workspaceColors.background } }}>
-      <Tabs.Screen name="inicio" options={{ title: "Início" }} />
-      <Tabs.Screen name="servico" options={{ title: "Serviço" }} />
-      <Tabs.Screen name="clientes" options={{ title: "Clientes" }} />
-      <Tabs.Screen name="stock" options={{ title: "Stock" }} />
-      <Tabs.Screen name="mais" options={{ title: "Mais" }} />
-      <Tabs.Screen name="produtos" options={{ href: null }} />
-      <Tabs.Screen name="rececao" options={{ href: null }} />
-      <Tabs.Screen name="conta-oficina" options={{ href: null }} />
-      <Tabs.Screen name="fotos" options={{ href: null }} />
-      <Tabs.Screen name="fornecedores" options={{ href: null }} />
-      <Tabs.Screen name="configuracoes" options={{ href: null }} />
-      <Tabs.Screen name="historicos" options={{ href: null }} />
-      <Tabs.Screen name="financeiro" options={{ href: null }} />
-      <Tabs.Screen name="faturacao" options={{ href: null }} />
-      <Tabs.Screen name="orcamentos" options={{ href: null }} />
-      <Tabs.Screen name="orcamento-new" options={{ href: null }} />
-      <Tabs.Screen name="viaturas" options={{ href: null }} />
-      <Tabs.Screen name="viatura" options={{ href: null }} />
-      <Tabs.Screen name="danos" options={{ href: null }} />
-      <Tabs.Screen name="marcacoes" options={{ href: null }} />
-    </Tabs>
+    <WorkspaceBody>
+      <Tabs backBehavior="history" tabBar={() => mobile ? <><ModuleSwitch current="workshop" /><WorkspaceNavigation items={items} mobile /></> : null} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: workspaceColors.background } }}>
+        <Tabs.Screen name="inicio" options={{ title: "Início" }} />
+        <Tabs.Screen name="servico" options={{ title: "Serviço" }} />
+        <Tabs.Screen name="clientes" options={{ title: "Clientes" }} />
+        <Tabs.Screen name="stock" options={{ title: "Stock" }} />
+        <Tabs.Screen name="mais" options={{ title: "Mais" }} />
+        <Tabs.Screen name="produtos" options={{ href: null }} />
+        <Tabs.Screen name="rececao" options={{ href: null }} />
+        <Tabs.Screen name="conta-oficina" options={{ href: null }} />
+        <Tabs.Screen name="fotos" options={{ href: null }} />
+        <Tabs.Screen name="fornecedores" options={{ href: null }} />
+        <Tabs.Screen name="configuracoes" options={{ href: null }} />
+        <Tabs.Screen name="historicos" options={{ href: null }} />
+        <Tabs.Screen name="financeiro" options={{ href: null }} />
+        <Tabs.Screen name="faturacao" options={{ href: null }} />
+        <Tabs.Screen name="orcamentos" options={{ href: null }} />
+        <Tabs.Screen name="orcamento-new" options={{ href: null }} />
+        <Tabs.Screen name="viaturas" options={{ href: null }} />
+        <Tabs.Screen name="viatura" options={{ href: null }} />
+        <Tabs.Screen name="danos" options={{ href: null }} />
+        <Tabs.Screen name="marcacoes" options={{ href: null }} />
+      </Tabs>
+    </WorkspaceBody>
   </View></WorkspaceVisualContext.Provider>;
 }

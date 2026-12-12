@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { goBack } from "@/src/shared/utils/navigation";
 import React, { useState } from "react";
@@ -18,8 +19,10 @@ export default function NewOrder() {
   const styles = useStyles();
 
   const insets = useSafeAreaInsets();
+  const paddingHorizontal = useWorkspacePadding();
   const qc = useQueryClient();
   const { data: products = [] } = useQuery({ queryKey: ["products", "all"], queryFn: () => api.get("/products") });
+  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
   const [requestKey] = useState(() => `order-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const [supplier, setSupplier] = useState("");
   const [items, setItems] = useState<{ product_id: string; product_name: string; quantity: string; unit_price: string; vat_rate: number }[]>([]);
@@ -27,7 +30,7 @@ export default function NewOrder() {
 
   const add = (p: any) => {
     if (items.find(i => i.product_id === p.id)) return;
-    setItems(prev => [...prev, { product_id: p.id, product_name: p.name, quantity: "1", unit_price: String(p.purchase_price), vat_rate: p.vat_rate }]);
+    setItems(prev => [...prev, { product_id: p.id, product_name: p.name, quantity: String(p.pack_quantity || 1), unit_price: p.purchase_price > 0 ? String(p.purchase_price) : "", vat_rate: p.vat_rate }]);
   };
 
   const number = (text: string) => Number(text.trim().replace(",", "."));
@@ -38,8 +41,8 @@ export default function NewOrder() {
 
   const submit = async () => {
     if (!supplier || items.length === 0) { Alert.alert("Erro", "Preencha fornecedor e itens"); return; }
-    if (items.some(item => !Number.isInteger(number(item.quantity)) || number(item.quantity) <= 0 || !item.unit_price.trim() || !Number.isFinite(number(item.unit_price)) || number(item.unit_price) < 0)) {
-      Alert.alert("Erro", "Indique quantidades inteiras positivas e preços válidos."); return;
+    if (items.some(item => !/^\d+(?:[.,]\d{1,4})?$/.test(item.quantity) || number(item.quantity) <= 0 || !item.unit_price.trim() || !Number.isFinite(number(item.unit_price)) || number(item.unit_price) < 0)) {
+      Alert.alert("Erro", "Indique quantidades positivas e preços válidos."); return;
     }
     setLoading(true);
     try {
@@ -57,7 +60,7 @@ export default function NewOrder() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title="Nova Encomenda" back />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: 12, paddingBottom: insets.bottom + 120 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: 12, paddingBottom: insets.bottom + 120 }} keyboardShouldPersistTaps="handled">
           <View style={styles.card}>
             <Input label="Fornecedor" value={supplier} onChangeText={setSupplier} placeholder="Ex: Fornecedor X" testID="po-supplier" />
           </View>
@@ -65,7 +68,7 @@ export default function NewOrder() {
           <View style={styles.card}>
             <Text style={styles.label}>Adicionar produto</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 4 }}>
-              {products.filter((p: any) => !p.supplier || p.supplier.trim().toLowerCase() === supplier.trim().toLowerCase()).map((p: any) => (
+              {products.filter((p: any) => (!p.stock_method || mode.data?.mode === "pro") && (!p.supplier || p.supplier.trim().toLowerCase() === supplier.trim().toLowerCase())).map((p: any) => (
                 <Pressable key={p.id} onPress={() => add(p)} style={styles.chip}>
                   <Text style={styles.chipTxt}>{p.name}</Text>
                 </Pressable>
@@ -96,7 +99,7 @@ export default function NewOrder() {
             </View>
           )}
         </ScrollView>
-        <View style={[styles.sticky, { paddingBottom: insets.bottom + 12 }]}>
+        <View style={[styles.sticky, { paddingHorizontal, paddingBottom: insets.bottom + 12 }]}>
           <Button title="Emitir encomenda" onPress={submit} loading={loading} testID="po-save" />
         </View>
       </KeyboardAvoidingView>
@@ -119,5 +122,5 @@ const useStyles = createThemedStyles((theme) => { const colors = theme.colors; r
   chip: { paddingHorizontal: 12, height: 32, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, justifyContent: "center", flexShrink: 0 },
   chipTxt: { fontSize: 12, color: colors.onSurface },
   sticky: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: colors.surfaceSecondary,
-    borderTopColor: colors.border, borderTopWidth: 1, paddingHorizontal: spacing.lg, paddingTop: 12 },
+    borderTopColor: colors.border, borderTopWidth: 1, paddingTop: 12 },
 }); });

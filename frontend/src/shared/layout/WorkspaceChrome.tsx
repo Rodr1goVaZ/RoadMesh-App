@@ -5,12 +5,16 @@ import { router, useSegments, Href } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { workspaceContentPadding, workspaceContentWidth } from "@/src/shared/theme/workspace";
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { AccountMenuLayer } from "./AccountMenuLayer";
 import { Logo } from "@/src/shared/ui/Logo";
 import { AppearanceToggle } from "@/src/shared/ui/AppearanceToggle";
 import { AccountAvatar } from "@/src/features/auth/components/AccountAvatar";
 export type WorkspaceLink = { label: string; href: Href; icon: React.ComponentProps<typeof Ionicons>["name"]; activeIcon?: React.ComponentProps<typeof Ionicons>["name"]; testID: string; matches: string[] };
+export function WorkspaceBody({ children, maxWidth = workspaceContentWidth }: { children: React.ReactNode; maxWidth?: number }) {
+  return <View style={[useStyles().body, { maxWidth }]}>{children}</View>;
+}
 export function WorkspaceNavigation({ items, mobile = false }: { items: WorkspaceLink[]; mobile?: boolean }) {
   const theme = useAppTheme();
   const c = theme.workspace;
@@ -29,7 +33,7 @@ export function WorkspaceNavigation({ items, mobile = false }: { items: Workspac
     })}
   </View>;
 }
-export function WorkspaceHeader({ items, profileHref, actionHref, actionLabel, actionIcon = "notifications-outline", testID, contentWidth = 1264, contentPadding }: {
+export function WorkspaceHeader({ items, profileHref, actionHref, actionLabel, actionIcon = "notifications-outline", testID, contentWidth = workspaceContentWidth, contentPadding }: {
   items: WorkspaceLink[]; profileHref: Href; actionHref?: Href; actionLabel?: string; actionIcon?: React.ComponentProps<typeof Ionicons>["name"]; testID: string; contentWidth?: number; contentPadding?: number;
 }) {
   const theme = useAppTheme();
@@ -68,7 +72,7 @@ export function WorkspaceHeader({ items, profileHref, actionHref, actionLabel, a
   };
   const signOut = async () => { dismissMenu(); await logout(); router.replace("/(auth)/login"); };
   return <View testID={testID} style={[s.headerWrap, { paddingTop: insets.top + (mobile ? 20 : 28) }]}>
-    <View testID={testID + "-content"} style={[s.header, { maxWidth: contentWidth, paddingHorizontal: contentPadding ?? (mobile ? 22 : 32) }]}>
+    <View testID={testID + "-content"} style={[s.header, { maxWidth: contentWidth, paddingHorizontal: contentPadding ?? workspaceContentPadding(width) }]}>
       <Pressable testID={testID + "-brand"} accessibilityRole="button" accessibilityLabel="RoadMesh — ir para o início" onPress={() => router.navigate(home)} style={s.identity}>
         <Logo size={mobile ? 44 : 48} testID={testID + "-logo"} />
       </Pressable>
@@ -91,7 +95,8 @@ export function WorkspaceHeader({ items, profileHref, actionHref, actionLabel, a
   </View>;
 }
 const useStyles = createThemedStyles((theme) => { const c = theme.workspace; return ({
-  headerWrap: { backgroundColor: c.background, paddingBottom: 18 }, header: { width: "100%", maxWidth: 1264, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 18 },
+  body: { flex: 1, minHeight: 0, width: "100%", alignSelf: "center" },
+  headerWrap: { backgroundColor: c.background, paddingBottom: 18 }, header: { width: "100%", alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 18 },
   identity: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "flex-start", minWidth: 0 },
   actions: { flexDirection: "row", alignItems: "center", gap: 18 }, accountButton: { borderRadius: 24, padding: 2, borderWidth: 1, borderColor: c.line },
   bell: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.soft, alignItems: "center", justifyContent: "center" },

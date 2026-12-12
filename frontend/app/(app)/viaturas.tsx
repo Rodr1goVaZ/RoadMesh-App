@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import React, { useEffect, useState } from "react";
 import { View, Text, FlatList, Pressable, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
@@ -15,6 +16,7 @@ export default function Vehicles() {
   const theme = useAppTheme();
   const colors = theme.colors;
   const styles = useStyles();
+  const paddingHorizontal = useWorkspacePadding();
 
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -23,7 +25,7 @@ export default function Vehicles() {
   const searching = isLoading || query !== search;
   return <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.screen}>
     <ScreenHeader title="Pesquisar matrícula" back testID="vehicle-search-header" />
-    <View style={styles.search}>
+    <View style={[styles.search, { paddingHorizontal }]}>
       <Input testID="vehicle-plate-search" label="Matrícula" value={search} onChangeText={setSearch} autoCapitalize="characters" autoCorrect={false} placeholder="Ex.: AA-12-BB ou AA12BB" returnKeyType="search" />
       <Text testID="vehicle-search-help" style={styles.hint}>Todas as viaturas da sua oficina, mesmo sem Ordem de Serviço.</Text>
       {search ? <Button testID="vehicle-search-clear" title="Limpar pesquisa" variant="ghost" onPress={() => setSearch("")} /> : null}
@@ -32,7 +34,7 @@ export default function Vehicles() {
       <Feedback testID="vehicle-search-error" error message={error?.message} />
       {error && <Button testID="vehicle-search-retry" title="Tentar novamente" variant="secondary" onPress={() => refetch()} />}
     </View>
-    <FlatList data={searching ? [] : data} keyExtractor={(v: any) => v.id} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}
+    <FlatList data={searching ? [] : data} keyExtractor={(v: any) => v.id} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.list, { paddingHorizontal }]}
       ListEmptyComponent={!searching && !error ? <Text testID="vehicle-search-empty" style={styles.empty}>Nenhuma viatura encontrada.</Text> : null}
       renderItem={({ item }) => <Pressable testID={`vehicle-result-${item.id}`} onPress={() => router.push({ pathname: "/(app)/viatura", params: { id: item.id } })} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
         <View style={styles.icon}><Ionicons name="car-outline" size={26} color={colors.brandAccent} /></View>
@@ -47,9 +49,9 @@ export default function Vehicles() {
 }
 const useStyles = createThemedStyles((theme) => { const colors = theme.colors; return ({
   screen: { flex: 1, backgroundColor: colors.surface },
-  search: { padding: spacing.lg, gap: 8 },
+  search: { paddingVertical: spacing.lg, gap: 8 },
   hint: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  list: { width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, paddingTop: 4, gap: 12, paddingBottom: 40 },
+  list: { paddingTop: 4, gap: 12, paddingBottom: 40 },
   card: { flexDirection: "row", alignItems: "center", gap: 12, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, ...shadows.card },
   icon: { padding: 12, borderRadius: radius.md, backgroundColor: colors.brandTertiary },
   info: { flex: 1, gap: 4 },

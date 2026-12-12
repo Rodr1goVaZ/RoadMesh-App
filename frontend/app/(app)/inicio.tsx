@@ -1,3 +1,4 @@
+import { StockAlerts } from "@/src/features/inventory/components/StockAlerts";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import React from "react";
 import { View, Text, Pressable, useWindowDimensions } from "react-native";
@@ -51,6 +52,7 @@ function LegacyInicio() {
         <DamageQuickActions testID="dashboard-damage" />
       </View>
       <View style={ds.side}>
+        <StockAlerts />
         <Panel title="Acesso Rápido" testID="workshop-quick-actions">
           <DashboardAction testID="qa-new-wo" label="Nova ordem de serviço" icon="construct-outline" onPress={() => router.push("/(app)/servico/new")} />
           <DashboardAction testID="qa-new-client" label="Novo cliente" icon="person-add-outline" onPress={() => router.push("/(app)/clientes/new")} />

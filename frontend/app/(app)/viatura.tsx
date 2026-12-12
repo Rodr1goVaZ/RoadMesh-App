@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { hasFeature } from "@/src/core/auth/company-features";
@@ -17,13 +18,14 @@ export default function VehicleDetail() {
   const theme = useAppTheme();
   const colors = theme.colors;
   const styles = useStyles();
+  const paddingHorizontal = useWorkspacePadding();
 
   const { user, support } = useAuth(); const company = support || user;
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ["vehicle", id], queryFn: () => api.get(`/vehicles/${id}`), enabled: !!id });
   return <View style={styles.screen}>
     <ScreenHeader title="Ficha da viatura" back testID="vehicle-detail-header" />
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal }]}>
       {isLoading && <ActivityIndicator testID="vehicle-detail-loading" color={colors.brandAccent} />}
       <Feedback testID="vehicle-detail-error" message={error?.message} error />
       {error && <Button testID="vehicle-detail-retry" title="Tentar novamente" onPress={() => refetch()} />}
@@ -51,7 +53,7 @@ export default function VehicleDetail() {
 }
 const useStyles = createThemedStyles((theme) => { const colors = theme.colors; return ({
   screen: { flex: 1, backgroundColor: colors.surface },
-  content: { padding: spacing.lg, gap: 16, paddingBottom: 40 },
+  content: { paddingTop: spacing.lg, gap: 16, paddingBottom: 40 },
   card: { padding: spacing.lg, gap: 8, borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, ...shadows.card },
   plate: { color: colors.brandAccent, fontSize: 28, fontWeight: "800", letterSpacing: 1 },
   title: { fontSize: 20, fontWeight: "700", color: colors.onSurface },

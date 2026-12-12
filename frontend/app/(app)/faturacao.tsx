@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useListState } from "@/src/shared/hooks/useListState";
 import { YearFilter } from "@/src/shared/ui/YearFilter";
@@ -15,12 +16,13 @@ export default function Invoices() {
   const theme = useAppTheme();
   const colors = theme.colors;
   const styles = useStyles();
+  const paddingHorizontal = useWorkspacePadding();
 
   const [year, setYear] = useListState("faturacao-year", "");
   const { data = [], error, isLoading, refetch, isRefetching } = useQuery({ queryKey: ["invoices", year], queryFn: () => api.get(`/invoices${year.length === 4 ? "?year=" + year : ""}`) });
   return <View style={styles.screen}>
     <ScreenHeader title="Faturação" back testID="invoices-header" />
-    <FlatList data={data} keyExtractor={(item: any) => item.id} contentContainerStyle={styles.list} refreshing={isRefetching} onRefresh={refetch}
+    <FlatList data={data} keyExtractor={(item: any) => item.id} contentContainerStyle={[styles.list, { paddingHorizontal }]} refreshing={isRefetching} onRefresh={refetch}
       ListHeaderComponent={<>
         <YearFilter resource="invoices" value={year} onChange={setYear} />
         <Text testID="invoices-internal-notice" style={styles.hint}>Documentos internos, sem validade fiscal. Exporte o PDF para guardar ou enviar ao cliente.</Text>
@@ -34,6 +36,6 @@ export default function Invoices() {
 }
 const useStyles = createThemedStyles((theme) => { const colors = theme.colors; return ({
   screen: { flex: 1, backgroundColor: colors.surface },
-  list: { width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: 16, paddingBottom: 40 },
+  list: { paddingTop: spacing.lg, gap: 16, paddingBottom: 40 },
   hint: { color: colors.muted, fontSize: 14, lineHeight: 21, paddingBottom: 8 },
 }); });

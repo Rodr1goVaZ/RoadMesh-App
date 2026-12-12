@@ -21,7 +21,7 @@ Atualizado em 2026-11-08. O catálogo foi expandido para 16 módulos. **O catál
 | Receção | Registos de visita com quilómetros, combustível, observações, finalização e partilha textual; páginas de fotografias/danos existentes | Associar fotografias e danos à visita concreta, checklist, relatório completo e decisão sobre assinatura/entrega | EXT-017 |
 | Orçamentos | Linhas, totais, estados, partilha manual e conversão existentes; conversão exige OS ativa | Versões, aprovação remota e validade da ligação | EXT-009 a EXT-011 para envio automático |
 | Ordens de serviço | Registos, materiais, estados e conclusão existentes | Quadro operacional completo, tarefas, responsáveis e histórico detalhado | Validação com pilotos, EXT-016 |
-| Stocks | Produtos, fornecedores, movimentos e encomendas existentes | Completar reservas, consumo e importação de documentos de fornecedores | EXT-005 |
+| Stocks | RaRo Stock Basic e Pro, sobre os produtos, fornecedores, movimentos e encomendas existentes. Consulte [o guia de utilização](guides/EMPRESAS.md#raro-stock). | Importação de documentos de fornecedores e reservas de stock dedicadas | EXT-005 |
 | Agenda | Pedidos e acompanhamento de marcações existentes, agora com ativação própria | Calendário por técnicos/postos, duração e capacidade real | EXT-016 |
 | Inspeção | Registos por componente, resultado, gravidade e recomendação associados à viatura | Checklist com vários pontos, fotografias por ponto, relatório e proposta de trabalhos adicionais | EXT-016 |
 | Equipa e tempos | Tarefas por viatura e cronómetro iniciar/parar, segundos guardados no servidor e uma tarefa em curso por técnico | Atribuição de trabalho, ligação validada à OS/tarefa, correções auditadas e análise de produtividade | EXT-016 |

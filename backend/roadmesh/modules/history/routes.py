@@ -1,6 +1,8 @@
 """Bounded, tenant-scoped histories and available Lisbon calendar years."""
 from fastapi import Depends, HTTPException
 from roadmesh.domain.business_rules import year_scope
+from roadmesh.modules.operations.stock import movement_view
+from roadmesh.modules.operations.stock_pro import is_stock_pro
 
 RESOURCES={'stock':'stock_movements','payments':'financial_movements','receipts':'order_receipts',
     'orders':'purchase_orders','services':'work_orders','quotes':'quotes','invoices':'invoices',
@@ -12,7 +14,7 @@ def register_history(api,db,access):
         collection=RESOURCES.get(resource)
         if not collection:
             raise HTTPException(404,'Histórico não encontrado.')
-        if resource=='payments':
+        if resource in {'payments', 'orders', 'receipts'}:
             await access.require_workshop_manager(user)
         scope={'workshop_id':user['workshop_id']}
         if product_id:
@@ -43,4 +45,7 @@ def register_history(api,db,access):
             raise HTTPException(422,'Paginação inválida.')
         scope.update(year_scope(year))
         rows=await db[collection].find(scope,{'_id':0}).sort([('created_at',-1),('id',1)]).skip(skip).limit(limit).to_list(limit)
+        if resource == "stock":
+            manager = await access.is_workshop_manager(user) and await is_stock_pro(db, user)
+            rows = [movement_view(row, manager) for row in rows]
         return {'items':rows,'total':await db[collection].count_documents(scope),'skip':skip,'limit':limit}

@@ -11,11 +11,12 @@ import { pickPhoto } from "@/src/shared/media/helpers";
 
 import { AccountAvatar } from "./AccountAvatar";
 
-export function AccountSettings() {
+export function AccountSettings({ compact = false }: { compact?: boolean } = {}) {
   const s = useStyles();
 
   const { user, updateProfile, updateAvatar, changePassword, logout } = useAuth();
-  const wide = useWindowDimensions().width >= 850;
+  const { width } = useWindowDimensions();
+  const wide = width >= 850;
   const [name, setName] = useState(user?.name || "");
   const [profileBusy, setProfileBusy] = useState(false); const [photoBusy, setPhotoBusy] = useState(false);
   const [profileError, setProfileError] = useState(""); const [profileMessage, setProfileMessage] = useState("");
@@ -55,8 +56,9 @@ export function AccountSettings() {
     finally { setPasswordBusy(false); }
   };
   return <AreaPage title="Definições da conta" testID="account-settings" back={false}>
-    <View testID="account-settings-card" style={s.card}>
-    <View style={s.heading}><Text accessibilityRole="header" style={s.title}>Definições da conta</Text><Text style={s.hint}>O seu perfil, a sua fotografia e a segurança do seu acesso.</Text></View>
+    {compact && <View style={s.heading}><Text accessibilityRole="header" style={s.title}>Definições da conta</Text><Text style={s.hint}>O seu perfil, a sua fotografia e a segurança do seu acesso.</Text></View>}
+    <View testID="account-settings-card" style={[s.card, compact && s.compactContent, compact && width < 480 && s.compactCard]}>
+    {!compact && <View style={s.heading}><Text accessibilityRole="header" style={s.title}>Definições da conta</Text><Text style={s.hint}>O seu perfil, a sua fotografia e a segurança do seu acesso.</Text></View>}
     <View style={[s.columns, wide && { flexDirection: "row" }]}>
       <View style={s.column} testID="account-profile">
         <Text accessibilityRole="header" style={s.sectionTitle}>Perfil da conta</Text>
@@ -86,6 +88,8 @@ export function AccountSettings() {
 }
 const useStyles = createThemedStyles((theme) => { const c = theme.workspace; return ({
   card: { backgroundColor: c.card, borderRadius: 24, padding: 24, gap: 28, borderWidth: 1, borderColor: c.line, shadowColor: theme.tones.shadow, shadowOffset: { width: 0, height: 4 }, shadowOpacity: .045, shadowRadius: 12, elevation: 2 },
+  compactContent: { width: "100%", maxWidth: 860, alignSelf: "center" },
+  compactCard: { padding: 18 },
   heading: { gap: 8 }, title: { fontSize: 27, fontWeight: "700", color: c.ink }, sectionTitle: { fontSize: 19, fontWeight: "700", color: c.ink }, hint: { color: c.muted, fontSize: 14, lineHeight: 22 },
   columns: { gap: 28 }, column: { flex: 1, minWidth: 0, gap: 14 }, security: { borderTopWidth: 1, borderTopColor: c.line, paddingTop: 28 }, securityWide: { borderTopWidth: 0, paddingTop: 0, borderLeftWidth: 1, borderLeftColor: c.line, paddingLeft: 28 },
   session: { borderTopWidth: 1, borderTopColor: c.line, paddingTop: 24, gap: 20 }, sessionWide: { flexDirection: "row", alignItems: "center" },

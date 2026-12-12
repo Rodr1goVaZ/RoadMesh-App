@@ -92,3 +92,16 @@ def test_other_workshop_manager_cannot_reopen_or_delete(workforce):
     body['status']='entrada'
     assert workforce['other'].put(f'{API}/work-orders/{wo["id"]}',json=body).status_code == 404
     assert workforce['other'].delete(f'{API}/work-orders/{wo["id"]}').status_code == 404
+
+
+def test_stock_costs_and_pro_management_are_manager_only(workforce):
+    manager, staff = workforce["manager"], workforce["staff"]
+    checked(manager.put(API + "/stock/mode", json={"mode": "pro"}))
+    article = checked(manager.post(API + "/products", json={
+        "name": "Filtro com custo", "reference": uuid.uuid4().hex, "stock": 5, "purchase_price": 9,
+    }), 201)
+    pid = article["id"]
+    assert "purchase_price" not in checked(staff.get(API + "/products/" + pid))
+    assert all("unit_cost" not in movement for movement in checked(staff.get(API + "/history/stock"))["items"])
+    assert staff.get(API + "/stock/pro/report").status_code == 403
+    assert staff.put(API + "/stock/mode", json={"mode": "basic"}).status_code == 403

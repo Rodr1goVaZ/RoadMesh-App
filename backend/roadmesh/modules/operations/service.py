@@ -10,6 +10,8 @@ from pydantic import Field
 from roadmesh.core.access_control import StrictModel
 from roadmesh.domain.business_rules import fingerprint, identity, money, suggested_restock, text, year_scope
 from roadmesh.infrastructure.database.integrity import transact
+from roadmesh.modules.operations.stock import check_quantity, product_view
+from roadmesh.modules.operations.stock_pro import DEFAULT_LOCATION, is_stock_pro, require_location, require_stock_pro
 
 
 def stamp():
@@ -35,7 +37,7 @@ class Supplier(StrictModel):
 
 class DraftItem(StrictModel):
     product_id: str
-    quantity: int = Field(default=1,gt=0,le=1000000)
+    quantity: float = Field(default=1, gt=0, le=1000000000, allow_inf_nan=False)
 
 
 class DraftUpdate(StrictModel):
@@ -46,6 +48,7 @@ class ReceiptLine(StrictModel):
     product_id: str
     quantity: Decimal = Field(gt=0,max_digits=16,decimal_places=4)
     barcode: str | None = None
+    location_id: str | None = None
 
 
 class Receipt(StrictModel):
@@ -103,7 +106,11 @@ async def ensure_supplier(db,user,name,session):
             'created_at':stamp(),'updated_at':stamp()},session=session)
 
 
-async def draft_product(db,user,product,session,automatic=False):
+async def draft_product(db, user, product, session, automatic=False, quantity=None):
+    if product.get("archived"):
+        raise HTTPException(409, "O artigo está arquivado.")
+    if product.get("stock_method"):
+        await require_stock_pro(db, user, session)
     supplier = (product.get('supplier') or '').strip()
     if not supplier:
         raise HTTPException(422,'Configure o fornecedor do produto antes de o adicionar à encomenda.')
@@ -116,9 +123,12 @@ async def draft_product(db,user,product,session,automatic=False):
             'items':[],'total':0,'created_at':stamp(),'updated_at':stamp()}
         await db.purchase_orders.insert_one(doc,session=session)
     items = doc['items']
-    if not any(i['product_id']==product['id'] for i in items):
+    existing_line = next((i for i in items if i["product_id"] == product["id"]), None)
+    if existing_line and quantity is not None:
+        existing_line["quantity"] = float(Decimal(str(existing_line["quantity"])) + Decimal(str(quantity)))
+    if existing_line is None:
         items.append({'id':str(uuid4()),'product_id':product['id'],'product_name':product['name'],
-            'quantity':suggested_restock(product) if automatic else 1,'unit_price':product['purchase_price'],
+            'quantity': quantity if quantity is not None else suggested_restock(product) if automatic else product.get('pack_quantity') or 1,'unit_price':product['purchase_price'],
             'vat_rate':product['vat_rate'],'origin':'automatic' if automatic else 'manual'})
     await save_draft(db,user,doc,items,session)
     return await db.purchase_orders.find_one(scoped(user,id=doc['id']),{'_id':0},session=session)
@@ -136,7 +146,11 @@ async def save_draft(db,user,doc,items,session):
 
 async def consider_restock(db,user,product_id,session):
     product = await db.products.find_one(scoped(user,id=product_id),{'_id':0},session=session)
-    if not product or not product.get('restock_enabled') or product['stock']>product['min_stock'] or not product.get('supplier'):
+    if not product or product.get('archived') or product.get('stock_method') == 'untracked' or not product.get('restock_enabled') or product['stock']>product['min_stock'] or not product.get('supplier'):
+        return
+    # Configured articles use explicit Pro suggestions. Keep the existing opt-in
+    # workflow for legacy products.
+    if product.get("stock_method"):
         return
     need = await db.reorder_needs.find_one(scoped(user,product_id=product_id),{'_id':0},session=session)
     if need:
@@ -180,13 +194,18 @@ async def receive_order(db,access,user,po_id,body,apply_delta):
             product = await db.products.find_one(scoped(user,id=line.product_id),{'_id':0},session=session)
             if not product:
                 raise HTTPException(404,'Produto não encontrado.')
+            location = line.location_id or DEFAULT_LOCATION
+            if location != DEFAULT_LOCATION:
+                await require_stock_pro(db, user, session)
+                await require_location(db, user, location, session)
             if line.barcode and identity(product.get('barcode')) != identity(line.barcode):
                 raise HTTPException(422,'O código de barras não corresponde ao produto.')
             received = Decimal(str(item.get('received_quantity',0)))+line.quantity
             if received>Decimal(str(item['quantity'])):
                 raise HTTPException(409,'Quantidade superior à quantidade ainda por receber.')
             await apply_delta(user,line.product_id,float(line.quantity),'Entrada encomenda',session=session,
-                purchase_order_id=po_id,receipt_key=key,actor_id=user['id'])
+                purchase_order_id=po_id, receipt_key=key, actor_id=user['id'], kind='purchase',
+                incoming_cost=item.get("unit_price") or None, location_id=location)
             item['received_quantity']=float(received)
         complete = all(Decimal(str(i.get('received_quantity',0)))==Decimal(str(i['quantity'])) for i in quantities.values())
         await db.purchase_orders.update_one(scoped(user,id=po_id),{'$set':{'items':list(quantities.values()),
@@ -243,15 +262,21 @@ def register_operations(api,db,access):
         return await transact(db,operation)
 
     @api.get('/suppliers/{sid}/products')
-    async def supplier_products(sid: str,user=Depends(access.workshop)):
+    async def supplier_products(sid: str, all_active: bool = False, user=Depends(access.workshop)):
         supplier=await db.suppliers.find_one(scoped(user,id=sid),{'_id':0})
         if not supplier:
             raise HTTPException(404,'Fornecedor não encontrado.')
-        return await db.products.find({**scoped(user),'supplier_key':supplier['name_key'],'stock':{'$gt':0}},{'_id':0}).sort('name',1).to_list(2000)
+        manager = await access.is_workshop_manager(user)
+        query = {**scoped(user), "supplier_key": supplier["name_key"], "archived": {"$ne": True}}
+        if not all_active:
+            query["stock"] = {"$gt": 0}
+        rows = await db.products.find(query, {"_id": 0}).sort("name", 1).to_list(2000)
+        return [product_view(p, manager) for p in rows]
 
     @api.post('/products/{pid}/draft-order')
     async def add_to_draft(pid: str,user=Depends(access.workshop)):
         async def operation(session):
+            await access.require_workshop_manager(user, session)
             product=await db.products.find_one_and_update(scoped(user,id=pid),{'$inc':{'reference_revision':1}},return_document=True,session=session)
             if not product:
                 raise HTTPException(404,'Produto não encontrado.')
@@ -263,6 +288,7 @@ def register_operations(api,db,access):
         order=await db.purchase_orders.find_one(scoped(user,id=oid),{'_id':0})
         if not order:
             raise HTTPException(404,'Encomenda não encontrada.')
+        await access.require_workshop_manager(user)
         order['receipts']=await db.order_receipts.find(scoped(user,purchase_order_id=oid),{'_id':0}).sort('created_at',1).to_list(500)
         return order
 
@@ -281,6 +307,14 @@ def register_operations(api,db,access):
                 p=await db.products.find_one(scoped(user,id=line.product_id),{'_id':0},session=session)
                 if not p or text(p.get('supplier'))!=text(po['supplier']):
                     raise HTTPException(422,'O produto não pertence ao fornecedor desta encomenda.')
+                if p.get("archived"):
+                    raise HTTPException(409, "O artigo está arquivado.")
+                if p.get("stock_method"):
+                    if not await is_stock_pro(db, user, session):
+                        raise HTTPException(403, "Reative RaRo Stock Pro para editar o rascunho.")
+                    check_quantity(p, line.quantity)
+                elif line.quantity != int(line.quantity):
+                    raise HTTPException(422, "Artigos legados requerem encomendas em quantidades inteiras.")
                 items.append({'id':str(uuid4()),'product_id':p['id'],'product_name':p['name'],'quantity':line.quantity,
                     'unit_price':p['purchase_price'],'vat_rate':p['vat_rate']})
             await save_draft(db,user,po,items,session)

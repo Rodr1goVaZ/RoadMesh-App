@@ -1,3 +1,4 @@
+import { StockAlerts } from "@/src/features/inventory/components/StockAlerts";
 import React from "react";
 import { Text, View } from "react-native";
 import { router, Href } from "expo-router";
@@ -19,6 +20,7 @@ export function ModularDashboard({ portal = false }: { portal?: boolean }) {
     <Text accessibilityRole="header" style={[areaStyles.title, { fontSize: 28 }]}>{portal ? "O seu espaço" : support?.name || user?.workshop_name}</Text>
     <Text style={areaStyles.hint}>{portal ? "Acompanhe as informações e os serviços disponíveis para si." : "Os módulos ativos da sua empresa, num só lugar."}</Text>
     {!portal && <QueryState testID="module-dashboard-query" loading={query.isPending} error={query.error} retry={query.refetch} />}
+    {!portal && <StockAlerts />}
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 20 }}>{modules.map(item => {
       const summary = query.data?.module_summary?.[item.id];
       const href: Href = portal ? item.id === "appointments" ? "/(portal)/marcacoes" : ["service_orders", "quotes"].includes(item.id) ? "/(portal)/historico" : "/(portal)/carros" : destinations[item.id];

@@ -5,7 +5,7 @@ import { View, useWindowDimensions } from "react-native";
 import { useAuth, homeFor } from "@/src/core/auth/AuthProvider";
 import { companyHome, companyModules } from "@/src/core/auth/company-modules";
 import { SupportBanner } from "@/src/shared/layout/SupportBanner";
-import { WorkspaceHeader, WorkspaceNavigation, WorkspaceLink } from "@/src/shared/layout/WorkspaceChrome";
+import { WorkspaceBody, WorkspaceHeader, WorkspaceNavigation, WorkspaceLink } from "@/src/shared/layout/WorkspaceChrome";
 import { WorkspaceVisualContext } from "@/src/shared/theme/workspace";
 import { ModuleSwitch } from "@/src/shared/layout/ModuleSwitch";
 const items: WorkspaceLink[] = [
@@ -27,7 +27,9 @@ export default function StandLayout() {
     <SupportBanner />
     <WorkspaceHeader items={items} profileHref={user.role === "admin" ? "/(admin)/conta" : "/(stand)/stand-conta"} actionHref="/(stand)/stand-viaturas" actionLabel="Consultar inventário do Stand" actionIcon="car-sport-outline" testID="stand-header" />
     {!mobile && <ModuleSwitch current="stand" />}
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }} />
+    <WorkspaceBody>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }} />
+    </WorkspaceBody>
     {mobile && <><ModuleSwitch current="stand" /><WorkspaceNavigation items={items} mobile /></>}
   </View></WorkspaceVisualContext.Provider>;
 }

@@ -123,3 +123,18 @@ Frontend: `yarn typecheck`, `yarn lint`, `yarn test` e `yarn expo export --platf
 Backend: `python tests/run_local.py` para MongoDB descartável; `python tests/run_postgres.py` para PostgreSQL descartável. São os mesmos runners anteriores. Usar `TMPDIR` dentro de uma pasta local permitida se o sistema restringir a pasta temporária padrão.
 
 As evidências desta execução estão em `docs/evidencias/reestruturacao-20261026.json`. Os testes em PGlite comprovam regressão funcional local, sem substituir um ensaio de concorrência num PostgreSQL remoto real.
+
+
+## RaRo Stock
+
+O módulo de acesso existente `inventory` continua a controlar a entrada no Stock. A modalidade é a opção operacional `stock_mode` da oficina. Basic é o valor por omissão. Pro inclui Basic e é ativado pelo responsável dentro do módulo. Os endpoints avançados verificam a modalidade no servidor, além das permissões do responsável para custos e operações de gestão. As encomendas preexistentes permanecem acessíveis aos responsáveis, incluindo para concluir receções pendentes após a mudança para Basic.
+
+`backend/server.py` conserva produtos, ordens de serviço e a atualização transacional de saldos. `operations/stock.py` define métodos, movimentos manuais, inventários e exportação operacional. `operations/stock_pro.py` acrescenta localizações, custo médio, reposição e relatórios. `operations/service.py` conserva os processos de fornecedores e encomendas. Os movimentos guardam origem, responsável, tipo, data, unidade e referência, com idempotência quando recebem uma chave. A origem permite distinguir extensões futuras.
+
+O saldo global mantém-se no produto. As quantidades em localizações adicionais são uma projeção no mesmo produto. O Stock principal é o saldo global menos as restantes localizações. A transferência grava uma única movimentação com origem e destino, na mesma transação que modifica ambas as quantidades. Para voltar a Basic, as quantidades devem regressar ao Stock principal. O histórico e a hierarquia ficam disponíveis se voltar a ativar Pro.
+
+Contagens e localizações usam `product_records` com tipos internos próprios, sempre com a oficina no filtro. A confirmação de contagem compara a revisão e o saldo observados quando a sessão abriu. Se houver alterações, a confirmação falha e preserva todos os movimentos. Os alertas são uma projeção do saldo corrente, com uma entrada por artigo. Surgem no módulo Stock e no painel da oficina para o responsável.
+
+Artigos com método configurado são consumidos ao concluir a ordem de serviço. A diferença em relação às quantidades já aplicadas gera o movimento. Reabrir ou apagar uma ordem nos estados permitidos reconcilia o consumo aplicado. Artigos legados sem método conservam o comportamento anterior de consumo ao guardar ou converter uma ordem. A faturação continua independente da atualização de stock.
+
+No PostgreSQL, aplicar `backend/sql/009_raro_stock.sql` após a migração 008 para ativar Pro. A migração aumenta a precisão das quantidades nas linhas de encomenda e cria índices de idempotência. No MongoDB, o arranque cria os índices e os novos campos são escritos quando usados. A valorização é operacional, por custo médio ponderado, com apresentação explícita de custo incompleto.

@@ -1,3 +1,5 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
+import { stockRequestKey } from "@/src/features/inventory/stock";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { ClientVehicleFields } from "@/src/shared/pickers/RelationPicker";
 import { useAuth } from "@/src/core/auth/AuthProvider";
@@ -17,11 +19,13 @@ import { ProductPicker } from "@/src/features/inventory/components/ProductPicker
 type Item = { item_type: "peca" | "mao_de_obra"; description: string; quantity: string; unit_price: string; vat_rate: number; product_id?: string | null };
 
 export default function NewWo() {
+  const [requestKey] = useState(stockRequestKey);
   const theme = useAppTheme();
   const colors = theme.colors;
   const styles = useStyles();
 
   const insets = useSafeAreaInsets();
+  const paddingHorizontal = useWorkspacePadding();
   const qc = useQueryClient();
   const { user, support } = useAuth(); const manager = !!user?.can_manage_workshop || !!support;
   const { data: settings } = useQuery({ queryKey: ["workshop-settings"], queryFn: () => api.get("/workshop/settings") });
@@ -44,6 +48,7 @@ export default function NewWo() {
     setSaving(true);
     try {
       await api.post("/work-orders", {
+        idempotency_key: requestKey,
         client_id: clientId, vehicle_id: vehicleId,
         mechanic: mechanic || null, complaint: complaint || null, notes: null,
         mileage_in: mileage ? Number(mileage) : null,
@@ -54,10 +59,8 @@ export default function NewWo() {
           vat_rate: i.item_type === "mao_de_obra" && settings?.configured ? Number(settings.labor_vat_rate) : i.vat_rate, product_id: i.product_id || null,
         })),
       });
-      qc.invalidateQueries({ queryKey: ["work-orders"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["products"] });
-      qc.invalidateQueries({ queryKey: ["product"] });
+      await Promise.all(["work-orders", "dashboard", "products", "product", "stock-overview", "stock-pro", "history"]
+        .map(key => qc.invalidateQueries({ queryKey: [key] })));
       goBack();
     } catch (e: any) { Alert.alert("Erro", e.message); }
     finally { setSaving(false); }
@@ -67,7 +70,7 @@ export default function NewWo() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title="Nova Ordem de Serviço" back testID="new-wo-header" />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + 100 }}>
+        <ScrollView contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: spacing.md, paddingBottom: insets.bottom + 100 }}>
           <View style={styles.card}>
             <ClientVehicleFields clientId={clientId} onClient={setClientId} onVehicle={setVehicleId} />
           </View>
@@ -107,7 +110,7 @@ export default function NewWo() {
                     onPress={() => setItems(prev => [...prev, { item_type: "mao_de_obra", description: "", quantity: "1", unit_price: "0", vat_rate: 23 }])} />
           </View>
         </ScrollView>
-        <View style={[styles.sticky, { paddingBottom: insets.bottom + 12 }]}>
+        <View style={[styles.sticky, { paddingHorizontal, paddingBottom: insets.bottom + 12 }]}>
           <Button title="Guardar Ordem de Serviço" onPress={submit} loading={saving} testID="wo-save" />
         </View>
       </KeyboardAvoidingView>
@@ -123,5 +126,5 @@ const useStyles = createThemedStyles((theme) => { const colors = theme.colors; r
   chipTxt: { fontSize: 12, color: colors.onSurface, fontWeight: "600" },
   chipTxtActive: { color: theme.tones.onAction },
   sticky: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: colors.surfaceSecondary,
-    borderTopColor: colors.border, borderTopWidth: 1, paddingHorizontal: spacing.lg, paddingTop: 12 },
+    borderTopColor: colors.border, borderTopWidth: 1, paddingTop: 12 },
 }); });

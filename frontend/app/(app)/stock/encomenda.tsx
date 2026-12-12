@@ -11,6 +11,7 @@ import { AreaPage, Panel, QueryState, useAreaStyles } from "@/src/shared/layout/
 import { Input } from "@/src/shared/ui/Input";
 import { Button } from "@/src/shared/ui/Button";
 import { Feedback } from "@/src/shared/ui/Feedback";
+import { parseQuantity } from "@/src/features/inventory/stock";
 import { formatEUR, formatDateTime } from "@/src/shared/utils/format";
 
 export default function OrderDetail() {
@@ -22,22 +23,29 @@ export default function OrderDetail() {
   const [editedItems, setItems] = useState<any[] | null>(null); const items: any[] = editedItems ?? query.data?.items ?? []; const [barcode, setBarcode] = useState(""); const [quantity, setQuantity] = useState("1");
   const [key, setKey] = useState(() => newKey()); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const lookup = useQuery({ queryKey: ["barcode-product", barcode.trim()], queryFn: () => api.get("/products?barcode=" + encodeURIComponent(barcode.trim())), enabled: !!barcode.trim() });
+  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
+  const pro = mode.data?.mode === "pro";
+  const locations = useQuery<{ id: string; title: string }[]>({ queryKey: ["stock-pro", "locations"], enabled: pro && manager,
+    queryFn: () => api.get("/stock/pro/locations") });
+  const [manualProduct, setManualProduct] = useState("");
+  const [location, setLocation] = useState("default");
   const identified = lookup.data?.find((p: any) => normalize(p.barcode) === normalize(barcode));
   const run = async (action: string) => {
     setBusy(true); setError("");
     try {
-      if (action === "draft") await api.put(`/purchase-orders/${id}/draft`, { items: items.map(i => ({ product_id: i.product_id, quantity: Number(i.quantity) })) });
+      if (action === "draft") await api.put(`/purchase-orders/${id}/draft`, { items: items.map(i => ({ product_id: i.product_id, quantity: Number(parseQuantity(String(i.quantity))) })) });
       if (action === "cancel") await api.post(`/purchase-orders/${id}/cancel`, {});
       if (action === "validate") await api.post(`/purchase-orders/${id}/validate`, {});
       if (action === "receive") {
-        const products = await api.get("/products?barcode=" + encodeURIComponent(barcode.trim()));
-        const product = products.find((p: any) => normalize(p.barcode) === normalize(barcode));
-        if (!product || !items.some(i => i.product_id === product.id)) throw new Error("O código não corresponde a um produto desta encomenda.");
-        await api.post(`/purchase-orders/${id}/receive`, { idempotency_key: key, items: [{ product_id: product.id, quantity: quantity.replace(",", "."), barcode: barcode.trim() }] });
-        setBarcode(""); setQuantity("1"); setKey(newKey());
+        const productId = barcode.trim() ? identified?.id : manualProduct;
+        if (!productId || !items.some(i => i.product_id === productId)) throw new Error("Selecione um artigo da encomenda.");
+        await api.post(`/purchase-orders/${id}/receive`, { idempotency_key: key,
+          items: [{ product_id: productId, quantity: parseQuantity(quantity), barcode: barcode.trim() || null,
+            location_id: pro && location !== "default" ? location : null }] });
+        setBarcode(""); setManualProduct(""); setQuantity("1"); setKey(newKey());
       }
       setItems(null);
-      await Promise.all(["purchase-order", "purchase-orders", "products", "product"].map(k => qc.invalidateQueries({ queryKey: [k] })));
+      await Promise.all(["purchase-order", "purchase-orders", "products", "product", "stock-overview", "stock-pro", "history"].map(k => qc.invalidateQueries({ queryKey: [k] })));
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
   const draft = ["rascunho", "por_validar"].includes(query.data?.status);
@@ -45,7 +53,7 @@ export default function OrderDetail() {
     {query.data && <><Panel title={query.data.supplier} testID="order-lines">
       <Text style={areaStyles.label}>{labels[query.data.status] || query.data.status} · {formatEUR(query.data.total)}</Text>
       {items.map((i, index) => <View key={i.product_id} style={{ gap: 8 }}><Text style={areaStyles.label}>{i.product_name}</Text>
-        {draft ? <><Input label="Quantidade a encomendar" keyboardType="number-pad" value={String(i.quantity)} onChangeText={v => setItems(prev => (prev ?? items).map((p, n) => index === n ? { ...p, quantity: v } : p))} />
+        {draft ? <><Input label="Quantidade a encomendar" keyboardType="decimal-pad" value={String(i.quantity)} onChangeText={v => setItems(prev => (prev ?? items).map((p, n) => index === n ? { ...p, quantity: v } : p))} />
           <Button title="Remover produto" variant="ghost" onPress={() => setItems(prev => (prev ?? items).filter((_, n) => index !== n))} /></> :
           <Text style={areaStyles.hint}>Encomendado: {i.quantity} · Recebido: {i.received_quantity || 0} · Em falta: {Number(i.quantity) - Number(i.received_quantity || 0)}</Text>}
       </View>)}
@@ -58,8 +66,13 @@ export default function OrderDetail() {
       <BarcodeCamera onRead={v => { setBarcode(v); setKey(newKey()); }} />
       <Text style={areaStyles.label}>{lookup.isFetching ? "A identificar produto…" : identified ? `Produto: ${identified.name}` : barcode ? "Código não identificado" : "Leia ou introduza um código"}</Text>
       <Input label="Código de barras" value={barcode} onChangeText={v => { setBarcode(v); setKey(newKey()); }} autoCapitalize="none" autoCorrect={false} />
+      {!barcode && <View style={areaStyles.row}>{items.filter(i => Number(i.received_quantity || 0) < Number(i.quantity)).map(i =>
+        <Button key={i.product_id} title={i.product_name} fullWidth={false} variant={manualProduct === i.product_id ? "primary" : "secondary"}
+          onPress={() => { setManualProduct(i.product_id); setKey(newKey()); }} />)}</View>}
+      {pro && <View style={areaStyles.row}>{locations.data?.map(loc => <Button key={loc.id} title={loc.title} fullWidth={false}
+        variant={loc.id === location ? "primary" : "secondary"} onPress={() => { setLocation(loc.id); setKey(newKey()); }} />)}</View>}
       <Input label="Quantidade recebida agora" value={quantity} onChangeText={v => { setQuantity(v); setKey(newKey()); }} keyboardType="decimal-pad" />
-      <Button title="Confirmar receção" onPress={() => run("receive")} loading={busy} disabled={!identified || !items.some(i => i.product_id === identified.id)} />
+      <Button title="Confirmar receção" onPress={() => run("receive")} loading={busy} disabled={!items.some(i => i.product_id === (barcode.trim() ? identified?.id : manualProduct))} />
     </Panel>}
     {manager && !["cancelada", "recebida"].includes(query.data.status) && <Button title="Cancelar encomenda" variant="danger" loading={busy} onPress={() => AppAlert.alert("Cancelar encomenda", "As receções já registadas mantêm-se. A quantidade em falta deixa de estar encomendada.", [{ text: "Voltar", style: "cancel" }, { text: "Confirmar cancelamento", style: "destructive", onPress: () => { void run("cancel"); } }])} />}
     <Feedback testID="operation-error" error message={error} />

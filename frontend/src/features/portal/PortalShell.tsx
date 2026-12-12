@@ -4,7 +4,7 @@ import { View, useWindowDimensions } from "react-native";
 import { Tabs, useSegments, Redirect } from "expo-router";
 import { RoleGate } from "@/src/features/auth/components/RoleGate";
 import { WorkspaceVisualContext } from "@/src/shared/theme/workspace";
-import { WorkspaceHeader, WorkspaceNavigation, WorkspaceLink } from "@/src/shared/layout/WorkspaceChrome";
+import { WorkspaceBody, WorkspaceHeader, WorkspaceNavigation, WorkspaceLink } from "@/src/shared/layout/WorkspaceChrome";
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { hasFeature } from "@/src/core/auth/company-features";
 const allItems: WorkspaceLink[] = [
@@ -27,9 +27,11 @@ export function PortalShell() {
   if (user && !permitted) return <Redirect href="/(portal)/inicio" />;
   return <RoleGate role="client"><WorkspaceVisualContext.Provider value={true}><View style={{ flex: 1, backgroundColor: workspaceColors.background }}>
     <WorkspaceHeader items={items} profileHref="/(portal)/conta-cliente" actionHref={hasFeature(user, "appointments") ? "/(portal)/marcacoes" : undefined} actionLabel="Ver marcações e atualizações da oficina" testID="portal-header" />
-    <Tabs backBehavior="history" tabBar={() => mobile ? <WorkspaceNavigation items={items} mobile /> : null} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: workspaceColors.background } }}>
-      <Tabs.Screen name="inicio" options={{ title: "Início" }} /><Tabs.Screen name="carros" options={{ title: "Veículos" }} /><Tabs.Screen name="historico" options={{ title: "Histórico" }} /><Tabs.Screen name="perfil" options={{ title: "Perfil" }} />
-      <Tabs.Screen name="conta-cliente" options={{ href: null }} /><Tabs.Screen name="marcacoes" options={{ href: null }} /><Tabs.Screen name="carro" options={{ href: null }} />
-    </Tabs>
+    <WorkspaceBody>
+      <Tabs backBehavior="history" tabBar={() => mobile ? <WorkspaceNavigation items={items} mobile /> : null} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: workspaceColors.background } }}>
+        <Tabs.Screen name="inicio" options={{ title: "Início" }} /><Tabs.Screen name="carros" options={{ title: "Veículos" }} /><Tabs.Screen name="historico" options={{ title: "Histórico" }} /><Tabs.Screen name="perfil" options={{ title: "Perfil" }} />
+        <Tabs.Screen name="conta-cliente" options={{ href: null }} /><Tabs.Screen name="marcacoes" options={{ href: null }} /><Tabs.Screen name="carro" options={{ href: null }} />
+      </Tabs>
+    </WorkspaceBody>
   </View></WorkspaceVisualContext.Provider></RoleGate>;
 }

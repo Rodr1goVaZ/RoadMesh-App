@@ -1,3 +1,4 @@
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { goBack } from "@/src/shared/utils/navigation";
 import React, { useState } from "react";
@@ -27,6 +28,7 @@ export default function WoDetail() {
   const { user, support } = useAuth();
   const canManage = user?.can_manage_workshop === true || (user?.role === "admin" && !!support);
   const insets = useSafeAreaInsets();
+  const paddingHorizontal = useWorkspacePadding();
   const { id } = useLocalSearchParams<{ id: string }>();
   const qc = useQueryClient();
   const { data, refetch } = useQuery({
@@ -55,8 +57,8 @@ export default function WoDetail() {
         })),
       });
       await refetch();
-      qc.invalidateQueries({ queryKey: ["work-orders"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      await Promise.all(["work-orders", "dashboard", "products", "product", "stock-overview", "stock-pro", "history"]
+        .map(key => qc.invalidateQueries({ queryKey: [key] })));
     } catch (error) { setOperationError(error instanceof Error ? error.message : "Não foi possível alterar a ordem de serviço."); }
     finally { setSaving(false); }
   };
@@ -68,7 +70,7 @@ export default function WoDetail() {
         setSaving(true); setOperationError("");
         try {
           await api.del(`/work-orders/${id}`);
-          await Promise.all(["work-orders", "products", "product", "dashboard", "quotes"].map(key => qc.invalidateQueries({ queryKey: [key] })));
+          await Promise.all(["work-orders", "products", "product", "dashboard", "quotes", "stock-overview", "stock-pro", "history"].map(key => qc.invalidateQueries({ queryKey: [key] })));
           goBack();
         } catch (error) { setOperationError(error instanceof Error ? error.message : "Não foi possível apagar a ordem de serviço."); }
         finally { setSaving(false); }
@@ -79,7 +81,7 @@ export default function WoDetail() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <ScreenHeader title={`Ordem de Serviço ${data.number}`} back right={<StatusChip status={data.status} />} testID="wo-detail-header" />
-      <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: spacing.md, paddingBottom: 140 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: spacing.md, paddingBottom: 140 }}>
         <Feedback testID="wo-operation-error" message={operationError} error />
         <View style={styles.card}>
           <Text style={styles.label}>Cliente</Text>
@@ -159,7 +161,7 @@ export default function WoDetail() {
           {(data.status === "entrada" || canManage) && <Button title="Apagar Ordem de Serviço" variant="danger" testID="wo-delete" disabled={saving || issuing} onPress={del} />}
         </View>
       </ScrollView>
-      <View style={[styles.sticky, { paddingBottom: insets.bottom + 12 }]}>
+      <View style={[styles.sticky, { paddingHorizontal, paddingBottom: insets.bottom + 12 }]}>
         <Button title={data.status === "concluido" ? "Reabrir" : "Concluir Ordem"} loading={saving}
                 disabled={data.status === "concluido" && !canManage}
                 onPress={() => changeStatus(data.status === "concluido" ? "diagnostico" : "concluido")}
@@ -182,5 +184,5 @@ const useStyles = createThemedStyles((theme) => { const colors = theme.colors; r
   chipTxt: { fontSize: 12, color: colors.onSurface, fontWeight: "600" },
   chipTxtActive: { color: theme.tones.onAction },
   sticky: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: colors.surfaceSecondary,
-    borderTopColor: colors.border, borderTopWidth: 1, paddingHorizontal: spacing.lg, paddingTop: 12 },
+    borderTopColor: colors.border, borderTopWidth: 1, paddingTop: 12 },
 }); });

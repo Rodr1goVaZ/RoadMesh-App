@@ -8,6 +8,7 @@ import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";
 import { spacing, radius, shadows } from "@/src/shared/theme/legacy";
+import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { StatusChip } from "@/src/shared/ui/StatusChip";
 import { Fab } from "@/src/shared/ui/Fab";
 import { EmptyState } from "@/src/shared/ui/EmptyState";
@@ -27,6 +28,7 @@ export default function OrdensList() {
   const styles = useStyles();
 
   const insets = useSafeAreaInsets();
+  const paddingHorizontal = useWorkspacePadding();
   const [year, setYear] = useListState("index-year", "");
   const [filter, setFilter] = useListState("index-filter", "todos");
   const [search, setSearch] = useListState("index-search", "");
@@ -37,7 +39,7 @@ export default function OrdensList() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+      <View style={[styles.header, { paddingHorizontal, paddingTop: insets.top + 12 }]}>
         <Text style={styles.title}>Ordens de Serviço</Text>
         <Text style={styles.subtitle}>Gerir e acompanhar as ordens da oficina</Text>
         <View style={styles.searchBox}>
@@ -66,7 +68,7 @@ export default function OrdensList() {
       <FlatList
         data={data}
         keyExtractor={(x: any) => x.id}
-        contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: spacing.lg, gap: 10, paddingBottom: 100 }}
+        contentContainerStyle={[styles.list, { paddingHorizontal }]}
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
         ListEmptyComponent={<EmptyState icon="📋" title="Nenhuma Ordem de Serviço encontrada" message="Crie a sua primeira ordem de serviço" />}
         renderItem={({ item }) => (
@@ -89,7 +91,8 @@ export default function OrdensList() {
   );
 }
 const useStyles = createThemedStyles((theme) => { const colors = theme.colors; return ({
-  header: { backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingBottom: 8, gap: 8 },
+  header: { paddingBottom: 8, gap: 8 },
+  list: { paddingTop: spacing.lg, paddingBottom: 100, gap: 10 },
   title: { fontSize: 22, fontWeight: "800", color: colors.onSurface },
   subtitle: { color: colors.muted, fontSize: 13 },
   searchBox: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, marginTop: 8 },

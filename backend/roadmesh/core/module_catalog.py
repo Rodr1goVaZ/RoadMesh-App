@@ -60,7 +60,7 @@ def feature_for_path(path):
         resource = parts[1]
     if resource == "history" and len(parts) > 1:
         return "inventory" if parts[1] in {"stock", "receipts", "orders"} else "vehicle_reception" if parts[1] in {"photos", "damages"} else "quotes" if parts[1] == "quotes" else "invoicing" if parts[1] == "invoices" else "payments" if parts[1] == "payments" else "service_orders"
-    if resource in {"products", "purchase-orders", "suppliers", "reorder-needs"}:
+    if resource in {"products", "purchase-orders", "suppliers", "reorder-needs", "stock"}:
         return "inventory"
     if resource == "appointments":
         return "appointments"
