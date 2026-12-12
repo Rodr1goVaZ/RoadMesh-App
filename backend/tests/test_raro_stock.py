@@ -179,3 +179,22 @@ def test_basic_reversal_and_archiving_preserve_ledger(session_a):
     assert any(row["id"] == pid for row in archived)
     restored = checked(s.get(API + "/products/" + pid))
     assert restored["stock"] == 10 and len(restored["movements"]) == 3
+
+
+def test_low_stock_is_filtered_before_pagination_and_matches_export(session_a):
+    s = session_a["session"]
+    prefix = uuid4().hex
+    article(s, name=prefix + " A", stock=10)
+    low = article(s, name=prefix + " B", stock=2)
+    article(s, name=prefix + " C", stock_method="untracked", min_stock=0)
+    empty = article(s, name=prefix + " D", stock=0)
+    archived = article(s, name=prefix + " E", stock=0)
+    checked(s.put(API + "/stock/articles/" + archived["id"] + "/archive"))
+    params = {"search": prefix, "low": True}
+    for page, expected in enumerate(([low["id"]], [empty["id"]], [])):
+        results = checked(s.get(API + "/products", params={**params, "skip": page, "limit": 1}))
+        assert [row["id"] for row in results] == expected
+    assert checked(s.get(API + "/products", params={**params, "archived": True})) == []
+    export = checked(s.get(API + "/stock/export", params={**params, "status": "all"}))["csv"]
+    assert export.count(prefix) == 2
+    assert low["reference"] in export and empty["reference"] in export

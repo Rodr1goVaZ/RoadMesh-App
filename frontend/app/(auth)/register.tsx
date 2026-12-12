@@ -1,5 +1,4 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { View, Text } from "react-native";
 import { router } from "expo-router";
 import { AreaPage, useAreaStyles } from "@/src/shared/layout/AreaUI";
@@ -16,4 +15,4 @@ export default function RegisterInfo() {
     <Button title="Entrar como oficina" testID="register-staff-login" variant="secondary" onPress={() => router.replace("/(auth)/login")} />
   </AreaPage>;
 }
-const useStyles = createThemedStyles((theme) => {  return ({ brand: { alignItems: "center", paddingVertical: 24 } }); });
+const useStyles = createThemedStyles(() => { return ({ brand: { alignItems: "center", paddingVertical: 24 } }); });

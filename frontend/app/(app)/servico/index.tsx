@@ -1,7 +1,7 @@
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useListState } from "@/src/shared/hooks/useListState";
 import { YearFilter } from "@/src/shared/ui/YearFilter";
-import React from "react";
 import { View, Text, FlatList, Pressable, TextInput, ScrollView, RefreshControl } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
@@ -29,12 +29,13 @@ export default function OrdensList() {
 
   const insets = useSafeAreaInsets();
   const paddingHorizontal = useWorkspacePadding();
-  const [year, setYear] = useListState("index-year", "");
-  const [filter, setFilter] = useListState("index-filter", "todos");
-  const [search, setSearch] = useListState("index-search", "");
+  const [year, setYear] = useListState("work-orders-year", "");
+  const [filter, setFilter] = useListState("work-orders-filter", "todos");
+  const [search, setSearch] = useListState("work-orders-search", "");
+  const term = useDebouncedSearch(search);
   const { data = [], refetch, isRefetching } = useQuery({
-    queryKey: ["work-orders", filter, search, year],
-    queryFn: () => api.get(`/work-orders?status_filter=${filter}&search=${encodeURIComponent(search)}${year.length === 4 ? "&year=" + year : ""}`),
+    queryKey: ["work-orders", filter, term, year],
+    queryFn: ({ signal }) => api.get(`/work-orders?status_filter=${filter}&search=${encodeURIComponent(term)}${year.length === 4 ? "&year=" + year : ""}`, signal),
   });
 
   return (

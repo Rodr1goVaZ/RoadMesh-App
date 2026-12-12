@@ -21,7 +21,7 @@ from roadmesh.core.access_control import (
     timestamp,
 )
 from roadmesh.core.company_modules import active_modules
-from roadmesh.infrastructure.database.integrity import revenue_pipeline, transact
+from roadmesh.infrastructure.database.integrity import count_batch, revenue_pipeline, transact
 from roadmesh.modules.administration.analytics import register_admin_analytics
 from roadmesh.core.module_catalog import FEATURE_IDS, is_modular, public_configuration, subscription_total
 from roadmesh.modules.administration.module_presets import FeatureId, register_preset_routes
@@ -195,6 +195,9 @@ class SupportBody(StrictModel):
 
 
 def register_admin_routes(api, db, access):
+    admin_access = Depends(access.admin)
+    workshop_access = Depends(access.workshop)
+
     register_preset_routes(api, db, access)
     register_admin_analytics(api, db, access)
     async def workshop_doc(wid):
@@ -203,16 +206,33 @@ def register_admin_routes(api, db, access):
             raise HTTPException(404, "Oficina não encontrada")
         return doc
 
+    count_fields = ("clients", "vehicles", "work_orders", "users")
+
     async def metrics(wid=None):
         if getattr(db, 'is_postgres', False) is True:
             result = await db.administration_metrics(None if wid is None else [wid])
             return result['totals']
         scope = {"workshop_id": wid} if wid else {}
-        result = {name: await db[collection].count_documents(scope) for name, collection in
-                  [("clients", "clients"), ("vehicles", "vehicles"), ("work_orders", "work_orders"), ("users", "users")]}
+        counts = await count_batch(db, [(name, scope) for name in count_fields])
         grouped = await db.invoices.aggregate(revenue_pipeline(scope)).to_list(1)
-        result["revenue"] = round(grouped[0]["total"], 2) if grouped else 0
-        return result
+        return {**dict(zip(count_fields, counts, strict=True)), "revenue": round(grouped[0]["total"], 2) if grouped else 0}
+
+    async def company_metrics(ids):
+        if not ids:
+            return {}
+        if getattr(db, "is_postgres", False) is True:
+            return (await db.administration_metrics(ids))["companies"]
+        results = {wid: dict.fromkeys((*count_fields, "revenue"), 0) for wid in ids}
+        scope = {"workshop_id": {"$in": ids}}
+        for name in count_fields:
+            async for row in db[name].aggregate([
+                {"$match": scope},
+                {"$group": {"_id": "$workshop_id", "count": {"$sum": 1}}},
+            ]):
+                results[row["_id"]][name] = row["count"]
+        async for row in db.invoices.aggregate(revenue_pipeline(scope, by_workshop=True)):
+            results[row["_id"]]["revenue"] = round(row["total"], 2)
+        return results
 
     async def check_logo(mid, account, wid=None):
         if mid and not await db.media.find_one({"id": mid, "$or": [{"owner_id": account["id"]}, {"workshop_id": wid}]}, {"_id": 0, "id": 1}):
@@ -227,13 +247,13 @@ def register_admin_routes(api, db, access):
         return "company_draft_" + key
 
     @api.get("/admin/company-drafts/{key}")
-    async def read_company_draft(key: str, account=Depends(access.admin)):
+    async def read_company_draft(key: str, account=admin_access):
         field = draft_field(key)
         owner = await db.users.find_one({"id": account["id"]}, {"_id": 0, field: 1})
         return owner.get(field) if owner else None
 
     @api.put("/admin/company-drafts/{key}")
-    async def save_company_draft(key: str, body: CompanyDraftBody, account=Depends(access.admin)):
+    async def save_company_draft(key: str, body: CompanyDraftBody, account=admin_access):
         field = draft_field(key)
         if key != "new":
             await workshop_doc(str(UUID(key)))
@@ -244,25 +264,24 @@ def register_admin_routes(api, db, access):
         return value
 
     @api.delete("/admin/company-drafts/{key}")
-    async def clear_company_draft(key: str, account=Depends(access.admin)):
+    async def clear_company_draft(key: str, account=admin_access):
         await db.users.update_one({"id": account["id"]}, {"$set": {draft_field(key): None}})
         return {"ok": True}
 
     @api.get("/admin/dashboard")
-    async def dashboard(account=Depends(access.admin)):
+    async def dashboard(account=admin_access):
         if getattr(db, 'is_postgres', False) is True:
             grouped = await db.administration_metrics()
-            states = grouped['statuses']
-            return {**grouped['totals'], 'workshops': sum(states.values()),
-                    **{key: states.get(state, 0) for key, state in
-                       (('active', 'active'), ('disabled', 'disabled'), ('archived', 'archived'))}}
-        result = await metrics()
-        result.update({"workshops": await db.workshops.count_documents({}), "active": await db.workshops.count_documents({"status": "active"}),
-                       "disabled": await db.workshops.count_documents({"status": "disabled"}), "archived": await db.workshops.count_documents({"status": "archived"})})
-        return result
+            result, states = grouped['totals'], grouped['statuses']
+        else:
+            result = await metrics()
+            rows = await db.workshops.aggregate([{"$group": {"_id": "$status", "count": {"$sum": 1}}}]).to_list(None)
+            states = {row["_id"]: row["count"] for row in rows}
+        return {**result, "workshops": sum(states.values()),
+                **{status: states.get(status, 0) for status in ("active", "disabled", "archived")}}
 
     @api.get("/admin/workshops")
-    async def workshops(search: str = "", status: str = "all", account=Depends(access.admin)):
+    async def workshops(search: str = "", status: str = "all", account=admin_access):
         import re
         scope = {}
         if status in {"active", "disabled", "archived"}:
@@ -271,15 +290,15 @@ def register_admin_routes(api, db, access):
             match = {"$regex": re.escape(search.strip()), "$options": "i"}
             scope["$or"] = [{key: match} for key in ["name", "email", "nif", "manager_name", "manager_email"]]
         docs = await db.workshops.find(scope, {"_id": 0}).sort("name", 1).to_list(2000)
-        batch = (await db.administration_metrics([doc['id'] for doc in docs]))['companies'] if getattr(db, 'is_postgres', False) is True else None
+        batch = await company_metrics([doc["id"] for doc in docs])
         for doc in docs:
             doc.update(public_configuration(doc))
             doc["modules"] = active_modules(doc)
-            doc["metrics"] = batch[doc['id']] if batch is not None else await metrics(doc["id"])
+            doc["metrics"] = batch[doc["id"]]
         return docs
 
     @api.get("/admin/workshops/{wid}")
-    async def workshop_detail(wid: str, account=Depends(access.admin)):
+    async def workshop_detail(wid: str, account=admin_access):
         doc = await workshop_doc(wid)
         doc.update(public_configuration(doc))
         doc["modules"] = active_modules(doc)
@@ -289,7 +308,7 @@ def register_admin_routes(api, db, access):
         return doc
 
     @api.post("/admin/workshops", status_code=201)
-    async def create_workshop(body: WorkshopBody, account=Depends(access.admin)):
+    async def create_workshop(body: WorkshopBody, account=admin_access):
         await check_logo(body.logo_media_id, account)
         if await db.users.find_one({"email": str(body.manager_email).lower()}, {"_id": 0, "id": 1}):
             raise HTTPException(409, "O email do responsável já tem uma conta.")
@@ -306,7 +325,7 @@ def register_admin_routes(api, db, access):
         return {"workshop": doc, "credentials": credentials}
 
     @api.put("/admin/workshops/{wid}")
-    async def edit_workshop(wid: str, body: WorkshopBody, account=Depends(access.admin)):
+    async def edit_workshop(wid: str, body: WorkshopBody, account=admin_access):
         workshop = await workshop_doc(wid)
         if is_modular(workshop) and body.subscription_version != 1 and any(key in body.model_fields_set for key in ("modules", "monthly_fee", "subscription_version", "enabled_modules", "module_prices", "base_monthly_fee")):
             raise HTTPException(422, "Use a configuração de módulos para alterar esta subscrição.")
@@ -335,7 +354,7 @@ def register_admin_routes(api, db, access):
         return {"ok": True}
 
     @api.post("/admin/workshops/{wid}/status")
-    async def change_status(wid: str, body: StatusBody, account=Depends(access.admin)):
+    async def change_status(wid: str, body: StatusBody, account=admin_access):
         async def operation(session):
             await db.workshops.update_one({"id": wid}, {"$inc": {"state_revision": 1}}, session=session)
             workshop = await db.workshops.find_one({"id": wid}, {"_id": 0}, session=session)
@@ -362,15 +381,15 @@ def register_admin_routes(api, db, access):
         return await transact(db, operation)
 
     @api.post("/admin/workshops/{wid}/archive")
-    async def archive_with_reason(wid: str, body: ArchiveCompanyBody, account=Depends(access.admin)):
+    async def archive_with_reason(wid: str, body: ArchiveCompanyBody, account=admin_access):
         return await archive_company(wid, account, body.reason)
 
     @api.delete("/admin/workshops/{wid}")
-    async def archive_workshop(wid: str, body: ArchiveCompanyBody, account=Depends(access.admin)):
+    async def archive_workshop(wid: str, body: ArchiveCompanyBody, account=admin_access):
         return await archive_company(wid, account, body.reason)
 
     @api.post("/admin/workshops/{wid}/staff", status_code=201)
-    async def add_staff(wid: str, body: UserBody, account=Depends(access.admin)):
+    async def add_staff(wid: str, body: UserBody, account=admin_access):
         workshop = await workshop_doc(wid)
         if workshop["status"] == "archived":
             raise HTTPException(409, "Oficina arquivada")
@@ -379,7 +398,7 @@ def register_admin_routes(api, db, access):
         return {"user": await access.public(user), "credentials": credentials}
 
     @api.put("/admin/users/{uid}")
-    async def edit_user(uid: str, body: UserBody, account=Depends(access.admin)):
+    async def edit_user(uid: str, body: UserBody, account=admin_access):
         user = await db.users.find_one({"id": uid, "role": {"$in": ["workshop_staff", "client"]}}, {"_id": 0})
         if not user:
             raise HTTPException(404, "Utilizador não encontrado")
@@ -391,7 +410,7 @@ def register_admin_routes(api, db, access):
         return {"ok": True}
 
     @api.post("/admin/users/{uid}/reset-password")
-    async def reset_password(uid: str, account=Depends(access.admin)):
+    async def reset_password(uid: str, account=admin_access):
         user = await db.users.find_one({"id": uid, "role": {"$in": ["workshop_staff", "client"]}}, {"_id": 0})
         if not user:
             raise HTTPException(404, "Utilizador não encontrado")
@@ -401,7 +420,7 @@ def register_admin_routes(api, db, access):
         return {"credentials": {"email": user["email"], "temporary_password": secret, "password_change_required": True}}
 
     @api.post("/admin/workshops/{wid}/support")
-    async def begin_support(wid: str, body: SupportBody, account=Depends(access.admin)):
+    async def begin_support(wid: str, body: SupportBody, account=admin_access):
         workshop = await workshop_doc(wid)
         secret = secrets.token_urlsafe(32)
         await db.support_sessions.delete_many({"actor_id": account["id"]})
@@ -411,13 +430,13 @@ def register_admin_routes(api, db, access):
         return {"support_token": secret, "workshop": {"id": wid, "name": workshop["name"], "status": workshop["status"], "modules": active_modules(workshop), **public_configuration(workshop)}}
 
     @api.delete("/admin/support")
-    async def end_support(account=Depends(access.admin)):
+    async def end_support(account=admin_access):
         await db.support_sessions.delete_many({"actor_id": account["id"]})
         await access.audit(account, "end_support")
         return {"ok": True}
 
     @api.get("/clients/{cid}/account")
-    async def client_account(cid: str, account=Depends(access.workshop)):
+    async def client_account(cid: str, account=workshop_access):
         client = await db.clients.find_one({"id": cid, "workshop_id": account["workshop_id"]}, {"_id": 0})
         if not client:
             raise HTTPException(404, "Cliente não encontrado")
@@ -425,7 +444,7 @@ def register_admin_routes(api, db, access):
         return await access.public(user) if user else None
 
     @api.post("/clients/{cid}/account", status_code=201)
-    async def provision_client(cid: str, body: UserBody, account=Depends(access.workshop)):
+    async def provision_client(cid: str, body: UserBody, account=workshop_access):
         client = await db.clients.find_one({"id": cid, "workshop_id": account["workshop_id"]}, {"_id": 0})
         if not client:
             raise HTTPException(404, "Cliente não encontrado")

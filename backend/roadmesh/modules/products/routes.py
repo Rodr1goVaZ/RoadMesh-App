@@ -94,9 +94,7 @@ async def initialize_products(db):
   await db.workshops.update_one({"id":company["id"],"product_catalog_version":{"$ne":2}},
    {"$set":{"enabled_modules":enabled,"module_prices":prices,"product_catalog_version":2,
     "catalog_migration_backup":{"enabled_modules":company.get("enabled_modules",[]),"module_prices":company.get("module_prices",{})}}})
- if getattr(db, "is_postgres", False) is not True:
-  await db.product_records.create_index("id", unique=True)
-  await db.product_records.create_index([("workshop_id", 1), ("module", 1), ("created_at", -1)])
+
 
 def register_product_routes(api, db, access):
  staff = Depends(access.workshop)
@@ -148,9 +146,9 @@ def register_product_routes(api, db, access):
     raise HTTPException(409, "Pare o cronómetro antes de editar.")
    if previous and module == "vehicle_reception" and previous["status"] == "finalizada":
     raise HTTPException(409, "Uma receção finalizada fica preservada. Crie um novo registo para correções.")
-   if spec["vehicle"]:
-    if not body.vehicle_id or not await db.vehicles.find_one({"id": body.vehicle_id, "workshop_id": user["workshop_id"]}, {"_id":0,"id":1}, session=session):
-     raise HTTPException(422, "Escolha uma viatura da empresa.")
+   if spec["vehicle"] and (not body.vehicle_id or not await db.vehicles.find_one(
+       {"id": body.vehicle_id, "workshop_id": user["workshop_id"]}, {"_id":0,"id":1}, session=session)):
+    raise HTTPException(422, "Escolha uma viatura da empresa.")
    if module == "online_bookings" and status == "confirmado":
     # Serialize availability decisions for this tenant, even when two inserts race.
     await db.workshops.update_one({"id":user["workshop_id"]}, {"$inc":{"booking_revision":1}}, session=session)

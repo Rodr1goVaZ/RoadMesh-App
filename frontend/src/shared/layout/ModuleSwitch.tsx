@@ -1,5 +1,4 @@
 import { useAppTheme , createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { View, Text, Pressable } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useSegments } from "expo-router";

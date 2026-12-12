@@ -41,6 +41,9 @@ def scheduled_time(value):
 
 
 def register_portal_routes(api, db, access):
+    client_access = Depends(access.client)
+    workshop_access = Depends(access.workshop)
+
     def own(account, extra=None):
         return {"workshop_id": account["workshop_id"], "client_id": account["client_id"], **(extra or {})}
 
@@ -56,19 +59,27 @@ def register_portal_routes(api, db, access):
             raise HTTPException(404, "Viatura não encontrada")
         return vehicle
 
-    async def cover(vehicle, account):
-        if is_modular(account) and "vehicle_reception" not in enabled_features(account):
-            vehicle["cover"] = None
-            return vehicle
-        vehicle["cover"] = await db.photos.find_one(
-            {"workshop_id": vehicle["workshop_id"], "vehicle_id": vehicle["id"]},
-            {"_id": 0, "id": 1, "media_id": 1, "image_b64": 1},
-            sort=[("created_at", -1)],
-        )
-        return vehicle
+    def cover_fields(photo):
+        return {key: photo[key] for key in ("id", "media_id", "image_b64") if key in photo}
+
+    async def vehicle_covers(docs, account):
+        if not docs or (is_modular(account) and "vehicle_reception" not in enabled_features(account)):
+            return {}
+        ids = [vehicle["id"] for vehicle in docs]
+        if getattr(db, "is_postgres", False) is True:
+            photos = await db.vehicle_covers(account["workshop_id"], ids)
+        else:
+            photos = await db.photos.aggregate([
+                {"$match": {"workshop_id": account["workshop_id"], "vehicle_id": {"$in": ids}}},
+                {"$sort": {"vehicle_id": 1, "created_at": -1, "id": 1}},
+                {"$project": {"_id": 0, "vehicle_id": 1, "id": 1, "media_id": 1, "image_b64": 1}},
+                {"$group": {"_id": "$vehicle_id", "photo": {"$first": "$$ROOT"}}},
+                {"$replaceRoot": {"newRoot": "$photo"}},
+            ]).to_list(len(ids))
+        return {photo["vehicle_id"]: cover_fields(photo) for photo in photos}
 
     @api.get("/portal/profile")
-    async def profile(account=Depends(access.client)):
+    async def profile(account=client_access):
         client = await db.clients.find_one(
             {"id": account["client_id"], "workshop_id": account["workshop_id"]}, {"_id": 0}
         )
@@ -78,13 +89,17 @@ def register_portal_routes(api, db, access):
         return {"user": await access.public(account), "client": client, "workshop": workshop}
 
     @api.get("/portal/vehicles")
-    async def vehicles(account=Depends(access.client)):
+    async def vehicles(account=client_access):
         docs = await db.vehicles.find(own(account), {"_id": 0}).sort("license_plate", 1).to_list(1000)
-        return [await cover(vehicle, account) for vehicle in docs]
+        covers = await vehicle_covers(docs, account)
+        for vehicle in docs:
+            vehicle["cover"] = covers.get(vehicle["id"])
+        return docs
 
     @api.get("/portal/vehicles/{vid}")
-    async def vehicle_detail(vid: str, account=Depends(access.client)):
-        vehicle = await cover(await owned_vehicle(vid, account), account)
+    async def vehicle_detail(vid: str, account=client_access):
+        vehicle = await owned_vehicle(vid, account)
+        modules = enabled_features(account) if is_modular(account) else None
         scope = own(account, {"vehicle_id": vid})
         # Only customer-facing fields: mechanic notes/internal complaints are not disclosed.
         fields = {
@@ -98,12 +113,11 @@ def register_portal_routes(api, db, access):
             "completed_at": 1,
             "quote_id": 1,
         }
-        orders = await db.work_orders.find(scope, fields).sort("created_at", -1).to_list(2000)
-        quotes = await db.quotes.find(scope, fields).sort("created_at", -1).to_list(2000)
-        if is_modular(account) and "service_orders" not in enabled_features(account):
-            orders = []
-        if is_modular(account) and "quotes" not in enabled_features(account):
-            quotes = []
+        orders, quotes = [], []
+        if modules is None or "service_orders" in modules:
+            orders = await db.work_orders.find(scope, fields).sort("created_at", -1).to_list(2000)
+        if modules is None or "quotes" in modules:
+            quotes = await db.quotes.find(scope, fields).sort("created_at", -1).to_list(2000)
         converted = {order.get("quote_id") for order in orders}
         history = [
             {
@@ -119,11 +133,12 @@ def register_portal_routes(api, db, access):
             if quote["id"] not in converted
         ]
         history.sort(key=lambda item: item.get("completed_at") or item["created_at"], reverse=True)
-        photo_scope = {"workshop_id": account["workshop_id"], "vehicle_id": vid}
-        photos = await db.photos.find(photo_scope, {"_id": 0}).sort("created_at", -1).to_list(500)
-        damages = await db.damages.find(photo_scope, {"_id": 0}).sort("created_at", -1).to_list(500)
-        if is_modular(account) and "vehicle_reception" not in enabled_features(account):
-            photos, damages = [], []
+        photos, damages = [], []
+        if modules is None or "vehicle_reception" in modules:
+            photo_scope = {"workshop_id": account["workshop_id"], "vehicle_id": vid}
+            photos = await db.photos.find(photo_scope, {"_id": 0}).sort([("created_at", -1), ("id", 1)]).to_list(500)
+            damages = await db.damages.find(photo_scope, {"_id": 0}).sort("created_at", -1).to_list(500)
+        vehicle["cover"] = cover_fields(photos[0]) if photos else None
         # Strip internal stock/product IDs from client-facing line items.
         for entry in history:
             entry["items"] = [
@@ -151,34 +166,42 @@ def register_portal_routes(api, db, access):
             raise HTTPException(404, "Marcação não encontrada")
         return doc
 
-    async def enrich(doc, session=None):
-        vehicle = await db.vehicles.find_one(
-            {"id": doc["vehicle_id"], "workshop_id": doc["workshop_id"], "client_id": doc["client_id"]},
-            {"_id": 0, "license_plate": 1, "make": 1, "model": 1},
-            session=session,
-        )
-        client = await db.clients.find_one(
-            {"id": doc["client_id"], "workshop_id": doc["workshop_id"]}, {"_id": 0, "name": 1}, session=session
-        )
-        return {**doc, "vehicle": vehicle or {}, "client_name": client["name"] if client else ""}
-
     async def list_appointments(account, is_client):
         scope = own(account) if is_client else {"workshop_id": account["workshop_id"]}
         docs = await db.appointments.find(scope, {"_id": 0}).sort("scheduled_at", 1).to_list(2000)
-        return [await enrich(doc) for doc in docs]
+        if not docs:
+            return docs
+        vehicles = await db.vehicles.find(
+            {**scope, "id": {"$in": list({doc["vehicle_id"] for doc in docs})}},
+            {"_id": 0, "id": 1, "client_id": 1, "license_plate": 1, "make": 1, "model": 1},
+        ).to_list(None)
+        clients = await db.clients.find(
+            {"workshop_id": account["workshop_id"], "id": {"$in": list({doc["client_id"] for doc in docs})}},
+            {"_id": 0, "id": 1, "name": 1},
+        ).to_list(None)
+        # Match both keys so inconsistent legacy links cannot expose another client's vehicle.
+        by_vehicle = {(v["id"], v["client_id"]): appointment_vehicle(v) for v in vehicles}
+        names = {client["id"]: client["name"] for client in clients}
+        for doc in docs:
+            doc["vehicle"] = by_vehicle.get((doc["vehicle_id"], doc["client_id"]), {})
+            doc["client_name"] = names.get(doc["client_id"], "")
+        return docs
+
+    def appointment_vehicle(vehicle):
+        return {key: vehicle[key] for key in ("license_plate", "make", "model") if key in vehicle}
 
     @api.get("/portal/appointments")
-    async def client_appointments(account=Depends(access.client)):
+    async def client_appointments(account=client_access):
         return await list_appointments(account, True)
 
     @api.get("/appointments")
-    async def staff_appointments(account=Depends(access.workshop)):
+    async def staff_appointments(account=workshop_access):
         return await list_appointments(account, False)
 
     @api.post("/portal/appointments", status_code=201)
-    async def create_appointment(body: AppointmentBody, account=Depends(access.client)):
+    async def create_appointment(body: AppointmentBody, account=client_access):
         async def operation(session):
-            await owned_vehicle(body.vehicle_id, account, session=session, lock=True)
+            vehicle = await owned_vehicle(body.vehicle_id, account, session=session, lock=True)
             date = scheduled_time(body.scheduled_local)
             doc = {
                 "id": identifier(),
@@ -193,12 +216,15 @@ def register_portal_routes(api, db, access):
             }
             await db.appointments.insert_one(doc, session=session)
             doc.pop("_id", None)
-            return await enrich(doc, session=session)
+            client = await db.clients.find_one(
+                {"workshop_id": account["workshop_id"], "id": account["client_id"]}, {"_id": 0, "name": 1}, session=session
+            )
+            return {**doc, "vehicle": appointment_vehicle(vehicle), "client_name": client["name"] if client else ""}
 
         return await transact(db, operation)
 
     @api.put("/portal/appointments/{aid}")
-    async def reschedule(aid: str, body: AppointmentBody, account=Depends(access.client)):
+    async def reschedule(aid: str, body: AppointmentBody, account=client_access):
         async def operation(session):
             doc = await appointment_doc(aid, account, True, session=session)
             if doc["status"] not in {"agendada", "confirmada"} or datetime.fromisoformat(doc["scheduled_at"]) <= now():
@@ -286,9 +312,9 @@ def register_portal_routes(api, db, access):
         return {"ok": True}
 
     @api.post("/portal/appointments/{aid}/action")
-    async def client_action(aid: str, body: AppointmentAction, account=Depends(access.client)):
+    async def client_action(aid: str, body: AppointmentAction, account=client_access):
         return await action(aid, body, account, True)
 
     @api.post("/appointments/{aid}/action")
-    async def staff_action(aid: str, body: AppointmentAction, account=Depends(access.workshop)):
+    async def staff_action(aid: str, body: AppointmentAction, account=workshop_access):
         return await action(aid, body, account, False)

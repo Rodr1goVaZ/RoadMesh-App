@@ -1,3 +1,4 @@
+import { useStockMode } from "@/src/features/inventory/queries";
 import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { YearFilter } from "@/src/shared/ui/YearFilter";
@@ -5,7 +6,7 @@ import { ProductSettings } from "@/src/features/inventory/components/ProductSett
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { quantityLabel, stateLabels, StockState } from "@/src/features/inventory/stock";
 import { QueryState } from "@/src/shared/layout/AreaUI";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, ScrollView } from "react-native";
 import { AppAlert as Alert } from "@/src/shared/utils/alerts";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,7 +32,7 @@ export default function ProductDetail() {
   const [operationError, setOperationError] = useState("");
   const [year, setYear] = useState(""); const [page, setPage] = useState(0);
   const history = useQuery({ queryKey: ["history", "stock", id, year, page], queryFn: () => api.get(`/history/stock?product_id=${encodeURIComponent(id!)}&skip=${page * 50}&limit=50${year ? "&year=" + year : ""}`), enabled: !!id });
-  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
+  const mode = useStockMode();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ["product", id], queryFn: () => api.get(`/products/${id}`), enabled: !!id });
   if (!data) return <View style={{ flex: 1, backgroundColor: colors.surface }}><ScreenHeader title="Produto" back /><QueryState loading={isLoading} error={error} retry={refetch} testID="stock-article-query" /></View>;
   const state = data.stock_state as StockState;

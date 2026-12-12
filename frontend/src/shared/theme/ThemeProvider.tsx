@@ -47,9 +47,16 @@ export function ThemeProvider({ children }: React.PropsWithChildren) {
 export function useAppTheme() { return useContext(ThemeContext); }
 /** Recompute native/web styles on a theme change without remounting screens or forms. */
 export function createThemedStyles<T extends StyleSheet.NamedStyles<T>>(factory: (theme: AppPalette) => T) {
+  // All instances of the same component can share a stylesheet for this theme.
+  const cache = new WeakMap<AppPalette, T>();
   return function useThemedStyles(): T {
     const theme = useAppTheme();
-    return useMemo(() => StyleSheet.create(factory(theme)), [theme]);
+    let styles = cache.get(theme);
+    if (!styles) {
+      styles = StyleSheet.create(factory(theme));
+      cache.set(theme, styles);
+    }
+    return styles;
   };
 }
 

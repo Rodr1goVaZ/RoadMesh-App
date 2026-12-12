@@ -1,7 +1,7 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { hasFeature } from "@/src/core/auth/company-features";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";

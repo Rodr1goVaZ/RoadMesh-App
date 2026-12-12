@@ -1,7 +1,9 @@
+import { useStockMode, useStockLocations } from "@/src/features/inventory/queries";
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
 import { normalizeIdentifier as normalize } from "@/src/shared/utils/validation";
 import { AppAlert } from "@/src/shared/utils/alerts";
 import { BarcodeCamera } from "@/src/shared/media/BarcodeCamera";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,14 +24,19 @@ export default function OrderDetail() {
   const query = useQuery({ queryKey: ["purchase-order", id], queryFn: () => api.get(`/purchase-orders/${id}`), enabled: !!id });
   const [editedItems, setItems] = useState<any[] | null>(null); const items: any[] = editedItems ?? query.data?.items ?? []; const [barcode, setBarcode] = useState(""); const [quantity, setQuantity] = useState("1");
   const [key, setKey] = useState(() => newKey()); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const lookup = useQuery({ queryKey: ["barcode-product", barcode.trim()], queryFn: () => api.get("/products?barcode=" + encodeURIComponent(barcode.trim())), enabled: !!barcode.trim() });
-  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
+  const code = useDebouncedSearch(barcode.trim());
+  const identifying = code !== barcode.trim();
+  const lookup = useQuery({
+    queryKey: ["barcode-product", code], enabled: !!code && !identifying,
+    queryFn: ({ signal }) => api.get("/products?barcode=" + encodeURIComponent(code), signal),
+  });
+  const mode = useStockMode();
   const pro = mode.data?.mode === "pro";
-  const locations = useQuery<{ id: string; title: string }[]>({ queryKey: ["stock-pro", "locations"], enabled: pro && manager,
-    queryFn: () => api.get("/stock/pro/locations") });
+  const locations = useStockLocations(pro && manager);
   const [manualProduct, setManualProduct] = useState("");
   const [location, setLocation] = useState("default");
-  const identified = lookup.data?.find((p: any) => normalize(p.barcode) === normalize(barcode));
+  const identified = identifying ? undefined : lookup.data?.find((p: any) => normalize(p.barcode) === normalize(code));
+  const itemNames = new Map(items.map(item => [item.product_id, item.product_name]));
   const run = async (action: string) => {
     setBusy(true); setError("");
     try {
@@ -64,7 +71,7 @@ export default function OrderDetail() {
     {manager && ["pendente", "parcial"].includes(query.data.status) && <Panel title="Rececionar mercadoria" testID="order-receipt">
       <Text style={areaStyles.hint}>Use um leitor USB/Bluetooth que escreve como teclado, ou introduza o código de barras. Cada confirmação acrescenta apenas a quantidade indicada.</Text>
       <BarcodeCamera onRead={v => { setBarcode(v); setKey(newKey()); }} />
-      <Text style={areaStyles.label}>{lookup.isFetching ? "A identificar produto…" : identified ? `Produto: ${identified.name}` : barcode ? "Código não identificado" : "Leia ou introduza um código"}</Text>
+      <Text style={areaStyles.label}>{identifying || lookup.isFetching ? "A identificar produto…" : identified ? `Produto: ${identified.name}` : barcode ? "Código não identificado" : "Leia ou introduza um código"}</Text>
       <Input label="Código de barras" value={barcode} onChangeText={v => { setBarcode(v); setKey(newKey()); }} autoCapitalize="none" autoCorrect={false} />
       {!barcode && <View style={areaStyles.row}>{items.filter(i => Number(i.received_quantity || 0) < Number(i.quantity)).map(i =>
         <Button key={i.product_id} title={i.product_name} fullWidth={false} variant={manualProduct === i.product_id ? "primary" : "secondary"}
@@ -78,7 +85,7 @@ export default function OrderDetail() {
     <Feedback testID="operation-error" error message={error} />
     <Panel title="Histórico de receções" testID="receipt-history">
       {query.data.receipts.length === 0 && <Text style={areaStyles.hint}>Sem confirmações registadas.</Text>}
-      {query.data.receipts.map((r: any) => <Text selectable key={r.id} style={areaStyles.hint}>{formatDateTime(r.created_at)} · {r.actor_name || "Utilizador do registo antigo"}{"\n"}{r.items.map((i: any) => `${items.find(p => p.product_id === i.product_id)?.product_name || i.product_id}: ${i.quantity}`).join(" · ")}</Text>)}
+      {query.data.receipts.map((r: any) => <Text selectable key={r.id} style={areaStyles.hint}>{formatDateTime(r.created_at)} · {r.actor_name || "Utilizador do registo antigo"}{"\n"}{r.items.map((i: any) => `${itemNames.get(i.product_id) || i.product_id}: ${i.quantity}`).join(" · ")}</Text>)}
     </Panel></>}
   </AreaPage>;
 }

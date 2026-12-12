@@ -1,16 +1,15 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import { CompanyPeriodPicker } from './CompanyPeriodPicker';
 import { ServiceMonthEditor } from './ServiceMonthEditor';
 import { hours, monthNames, ServiceRecord, ServiceCompany } from '../admin-analytics';
-import { formatEUR } from '@/src/shared/utils/format';
+import { currentPeriod, formatEUR } from '@/src/shared/utils/format';
 
 import { Button } from '@/src/shared/ui/Button';
 
-const currentPeriod = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
 const label = (period: string) => `${monthNames[Number(period.slice(5)) - 1]} ${period.slice(0, 4)}`;
 const state = (record?: ServiceRecord) => !record ? 'Sem registo' : Number(record.billed) === 0 ? 'Sem cobrança' : Number(record.received) >= Number(record.billed) ? 'Pago' : Number(record.received) > 0 ? 'Pagamento parcial' : 'Por pagar';
 export function CompanyServicePanel({ company }: { company: any }) {

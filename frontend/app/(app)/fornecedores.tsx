@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
+import { useState } from "react";
 import { Text } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
@@ -14,7 +15,8 @@ export default function Suppliers() {
   const areaStyles = useAreaStyles();
 
   const [search, setSearch] = useState(""); const [selected, setSelected] = useState<any>(null);
-  const suppliers = useQuery({ queryKey: ["suppliers", search], queryFn: () => api.get("/suppliers?search=" + encodeURIComponent(search)) });
+  const term = useDebouncedSearch(search);
+  const suppliers = useQuery({ queryKey: ["suppliers", term], queryFn: ({ signal }) => api.get("/suppliers?search=" + encodeURIComponent(term), signal) });
   const products = useQuery<Article[]>({ queryKey: ["supplier-products", selected?.id],
     queryFn: () => api.get(`/suppliers/${selected.id}/products?all_active=true`), enabled: !!selected });
   const { user, support } = useAuth();

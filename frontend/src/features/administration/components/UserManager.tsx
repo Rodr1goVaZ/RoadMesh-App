@@ -1,5 +1,5 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";

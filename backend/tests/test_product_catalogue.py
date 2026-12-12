@@ -1,5 +1,4 @@
 """Expanded product catalogue exercised against an isolated local API/database."""
-from datetime import datetime, timezone
 from uuid import uuid4
 import pytest
 from conftest import API, checked

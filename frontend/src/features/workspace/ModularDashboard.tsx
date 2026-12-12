@@ -1,5 +1,4 @@
 import { StockAlerts } from "@/src/features/inventory/components/StockAlerts";
-import React from "react";
 import { Text, View } from "react-native";
 import { router, Href } from "expo-router";
 import { useQuery } from "@tanstack/react-query";

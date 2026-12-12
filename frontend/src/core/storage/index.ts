@@ -17,50 +17,11 @@
 // mismatched method or key silently returns the fallback, surfacing as a logged-out state or 401/403
 // with no error in the logs.
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 
 import { AssertNoExtras, StorageBase, StorageItemValue } from "@/src/core/storage/storage-base";
 
 export class Storage extends StorageBase {
-  // General KV — backed by AsyncStorage.
-  // `fallback` is required and returned on any miss/parse error — a missing key looks identical to a stored `null`.
-  async getItem<Fallback extends StorageItemValue>(
-    key: string,
-    fallback: Fallback,
-  ): Promise<Fallback | null> {
-    try {
-      const raw = await AsyncStorage.getItem(key);
-      return this.retrieve(raw, fallback);
-    } catch (e) {
-      this.warn("getItem", key, e);
-      return fallback;
-    }
-  }
-
-  async setItem<Value extends StorageItemValue>(
-    key: string,
-    value: Value,
-  ): Promise<boolean> {
-    try {
-      await AsyncStorage.setItem(key, JSON.stringify(value));
-      return true;
-    } catch (e) {
-      this.warn("setItem", key, e);
-      return false;
-    }
-  }
-
-  async removeItem(key: string): Promise<boolean> {
-    try {
-      await AsyncStorage.removeItem(key);
-      return true;
-    } catch (e) {
-      this.warn("removeItem", key, e);
-      return false;
-    }
-  }
-
   // Sensitive values — Keychain (iOS) / EncryptedSharedPreferences (Android).
   // Use these (not getItem) for auth tokens; whatever writes with secureSet must read with secureGet under the same key.
   async secureGet<Fallback extends StorageItemValue>(
@@ -104,5 +65,4 @@ export class Storage extends StorageBase {
 export const storage = new Storage();
 
 // Compile-time guard: any new method must be declared in storage-base.ts first.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- intentional compile-time-only assertion
-type _NoExtras = AssertNoExtras<Exclude<keyof Storage, keyof StorageBase>>;
+export type StorageContractCheck = AssertNoExtras<Exclude<keyof Storage, keyof StorageBase>>;

@@ -1,5 +1,5 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";

@@ -12,9 +12,8 @@ import tempfile
 from pathlib import Path
 
 import psycopg
-import requests
 
-from run_local import ROOT, available_port, wait_for
+from run_local import ROOT, available_port, run_api_suite, stop_process, wait_for
 
 
 def main():
@@ -37,7 +36,8 @@ const server = new PGLiteSocketServer({{db, host:'127.0.0.1',port:{pg_port},maxC
 await server.start();
 process.on('SIGTERM', async()=>{{await server.stop(); await db.close(); process.exit(0);}});
 """)
-            embedded = subprocess.Popen(['node',str(script)], stdout=(temp/'postgres.log').open('w'), stderr=subprocess.STDOUT)
+            with (temp/'postgres.log').open('w') as log:
+                embedded = subprocess.Popen(['node', str(script)], stdout=log, stderr=subprocess.STDOUT)
             base_url = f'postgresql://postgres:postgres@127.0.0.1:{pg_port}/postgres?sslmode=disable'
             def ready():
                 try:
@@ -45,13 +45,14 @@ process.on('SIGTERM', async()=>{{await server.stop(); await db.close(); process.
                         return True
                 except psycopg.OperationalError:
                     return False
-            wait_for(ready, embedded, 'Embedded PostgreSQL')
         else:
             from pgserver.postgres_server import POSTGRES_BIN_PATH
             subprocess.run([str(POSTGRES_BIN_PATH/'initdb'), '-D',str(data), '-U','postgres', '-A','trust', '--no-locale', '-E','UTF8'], check=True)
             subprocess.run([str(POSTGRES_BIN_PATH/'pg_ctl'), '-D',str(data), '-l',str(temp/'postgres.log'), '-o',f"-k {temp} -h ''", '-w','start'], check=True)
             base_url = f'postgresql://postgres@/postgres?host={temp}'
         try:
+            if embedded:
+                wait_for(ready, embedded, 'Embedded PostgreSQL')
             with psycopg.connect(base_url, autocommit=True) as conn:
                 # Supabase's API roles are simulated only inside this isolated server.
                 for name in ('anon', 'authenticated', 'service_role'):
@@ -77,38 +78,15 @@ process.on('SIGTERM', async()=>{{await server.stop(); await db.close(); process.
                 process = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'embedded_api:app' if embedded else 'server:app',
                     '--app-dir',str(ROOT/'tests') if embedded else str(ROOT), '--loop','asyncio:SelectorEventLoop', '--host','127.0.0.1','--port',port,'--no-access-log'], cwd=ROOT, env=env,
                     stdout=log, stderr=subprocess.STDOUT)
-                api = env['EXPO_PUBLIC_BACKEND_URL'] + '/api'
-                wait_for(lambda: requests.get(api+'/', timeout=1).status_code == 200, process, 'PostgreSQL API')
-                response = requests.post(api+'/auth/admin/login', json={'email':env['BOOTSTRAP_ADMIN_EMAIL'], 'password':env['BOOTSTRAP_ADMIN_PASSWORD']}, timeout=10)
-                response.raise_for_status()
-                password = secrets.token_urlsafe(24)
-                response = requests.post(api+'/auth/change-password', headers={'Authorization':'Bearer '+response.json()['access_token']},
-                    json={'current_password':env['BOOTSTRAP_ADMIN_PASSWORD'],'new_password':password}, timeout=10)
-                response.raise_for_status()
-                env.update(TEST_ADMIN_EMAIL=env['BOOTSTRAP_ADMIN_EMAIL'], TEST_ADMIN_PASSWORD=password)
-                result = subprocess.call([sys.executable,'-m','pytest','tests',*pytest_args], cwd=ROOT, env=env)
-                if result:
-                    print((temp/'api.log').read_text()[-20000:], file=sys.stderr)
-                return result
+                return run_api_suite(process, env, pytest_args, temp / 'api.log')
         except Exception:
             if (temp/'api.log').exists():
                 print((temp/'api.log').read_text()[-10000:], file=sys.stderr)
             raise
         finally:
-            if process:
-                process.terminate()
-                try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+            stop_process(process)
             if embedded:
-                embedded.terminate()
-                try:
-                    embedded.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    embedded.kill()
-                    embedded.wait()
+                stop_process(embedded)
             else:
                 subprocess.run([str(POSTGRES_BIN_PATH/'pg_ctl'), '-D',str(data), '-m','immediate','-w','stop'], check=True, capture_output=True)
 

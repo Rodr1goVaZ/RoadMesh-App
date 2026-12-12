@@ -1,5 +1,4 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { View, Text, ViewStyle } from "react-native";
 import { radius, spacing } from "@/src/shared/theme/legacy";
 
@@ -26,7 +25,7 @@ const map: Record<string, { bg: string; fg: string; label: string }> = {
     </View>
   );
 }
-const useStyles = createThemedStyles((theme) => {  return ({
+const useStyles = createThemedStyles(() => { return ({
   chip: { paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.pill, alignSelf: "flex-start" },
   text: { fontSize: 12, fontWeight: "600" },
 }); });

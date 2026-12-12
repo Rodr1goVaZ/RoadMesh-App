@@ -1,5 +1,6 @@
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text, View, Pressable, useWindowDimensions } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
@@ -20,7 +21,8 @@ export default function Empresas() {
 
   const wide = useWindowDimensions().width >= 950;
   const [search, setSearch] = useState(""); const [status, setStatus] = useState("all");
-  const { data = [], error, isLoading, refetch } = useQuery({ queryKey: ["admin-workshops", search, status], queryFn: () => api.get(`/admin/workshops?search=${encodeURIComponent(search)}&status=${status}`) });
+  const term = useDebouncedSearch(search);
+  const { data = [], error, isLoading, refetch } = useQuery({ queryKey: ["admin-workshops", term, status], queryFn: ({ signal }) => api.get(`/admin/workshops?search=${encodeURIComponent(term)}&status=${status}`, signal) });
   return <AreaPage title="Empresas" testID="admin-workshops">
     <View style={[s.intro, wide && s.row]}><View style={s.flex}><Text accessibilityRole="header" style={s.title}>Empresas</Text></View><Button testID="admin-workshops-create" title="Criar empresa" fullWidth={false} onPress={() => router.push("/(admin)/criar-empresa")} /></View>
     <View style={s.panel}>

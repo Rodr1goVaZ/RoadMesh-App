@@ -66,10 +66,10 @@ class PostgresDatabase:
     def __init__(self, url):
         options = conninfo_to_dict(url)
         host = options.get('host', '')
-        if host not in ('localhost', '127.0.0.1', '::1') and not host.startswith('/'):
-            # Require encrypted transport for remote databases, including Supabase.
-            if options.get('sslmode') not in ('verify-ca', 'verify-full'):
-                url = make_conninfo(url, sslmode='require')
+        # Require encrypted transport for remote databases, including Supabase.
+        local = host in ('localhost', '127.0.0.1', '::1') or host.startswith('/')
+        if not local and options.get('sslmode') not in ('verify-ca', 'verify-full'):
+            url = make_conninfo(url, sslmode='require')
         # Supavisor transaction mode cannot rely on session prepared statements.
         self.pool = AsyncConnectionPool(url, open=False, min_size=0,
             max_size=int(os.environ.get('DATABASE_POOL_SIZE', '4')), timeout=15,
@@ -104,6 +104,37 @@ class PostgresDatabase:
         async with self.connection() as conn:
             rows=await (await conn.execute(sql.SQL("SELECT DISTINCT extract(year FROM t.created_at AT TIME ZONE 'Europe/Lisbon')::int AS year FROM {} t WHERE {} ORDER BY year DESC").format(table.table,condition),args)).fetchall()
             return [r['year'] for r in rows]
+
+    async def vehicle_covers(self, workshop_id, vehicle_ids):
+        condition, args = self.photos.where({"workshop_id": workshop_id, "vehicle_id": {"$in": vehicle_ids}})
+        query = sql.SQL("""
+            SELECT DISTINCT ON (t.vehicle_id)
+                t.vehicle_id::text, t.id::text, t.media_id::text, t.metadata->'image_b64' AS image_b64
+            FROM roadmesh.photos t WHERE {}
+            ORDER BY t.vehicle_id, t.created_at DESC, t.id
+        """).format(condition)
+        async with self.connection() as conn:
+            rows = await (await conn.execute(query, args)).fetchall()
+        for row in rows:
+            if row["image_b64"] is None:
+                del row["image_b64"]
+        return rows
+
+    async def count_batch(self, queries):
+        """Count independent, tenant-scoped dashboard metrics in one round trip."""
+        if not queries:
+            return []
+        parts, args = [], []
+        for index, (name, scope) in enumerate(queries):
+            collection = self[name]
+            condition, params = collection.where(scope)
+            parts.append(sql.SQL('SELECT {} AS pos, count(*) AS n FROM {} t WHERE {}').format(
+                sql.Literal(index), collection.table, condition))
+            args.extend(params)
+        query = sql.SQL(' UNION ALL ').join(parts) + sql.SQL(' ORDER BY pos')
+        async with self.connection() as conn:
+            rows = await (await conn.execute(query, args)).fetchall()
+        return [row['n'] for row in rows]
 
     async def finance_summary(self, workshop_id):
         async with self.connection() as conn:
@@ -200,9 +231,20 @@ class Collection:
     def table(self):
         return sql.Identifier('roadmesh', self.name)
 
-    def document(self):
+    def document(self, projection=None):
+        # Build small relational projections in SQL, preserving explicit NULLs.
+        # Optional metadata keys still go through project() so absent keys stay absent.
+        fields = projection or {}
+        include = [key for key, value in fields.items() if value and key != '_id']
+        if include and len(include) <= 50 and all(
+            key != 'metadata' and key in self.db.columns[self.name] for key in include
+        ):
+            pairs = [sql.SQL('{}, t.{}').format(sql.Literal(key), sql.Identifier(key)) for key in include]
+            return sql.SQL('jsonb_build_object({})').format(sql.SQL(', ').join(pairs))
+
         doc = sql.SQL("t.metadata || (to_jsonb(t) - 'metadata')")
-        if self.name in CHILDREN:
+        needs_items = 'items' in include if include else fields.get('items', True)
+        if self.name in CHILDREN and needs_items:
             child, parent = CHILDREN[self.name]
             doc = sql.SQL("({}) || jsonb_build_object('items', COALESCE((SELECT jsonb_agg(c.metadata || (to_jsonb(c) - 'metadata' - 'workshop_id' - {}) ORDER BY {}c.id) FROM roadmesh.{} c WHERE c.{} = t.id AND c.workshop_id=t.workshop_id), '[]'::jsonb))").format(
                 doc, sql.Literal(parent), sql.SQL('c.position, ' if child != 'purchase_order_items' else ''),
@@ -227,6 +269,11 @@ class Collection:
                     args.extend(params)
                 clauses.append(sql.SQL('({})').format(sql.SQL(' OR ' if key == '$or' else ' AND ').join(parts)) if parts else sql.SQL('FALSE' if key == '$or' else 'TRUE'))
                 continue
+            if key == '$expr':
+                if self.name != 'products' or value != {'$lte': ['$stock', '$min_stock']}:
+                    raise ValueError('Unsupported field comparison')
+                clauses.append(sql.SQL('t.stock <= t.min_stock'))
+                continue
             if key == 'items.product_id':
                 child, parent = CHILDREN[self.name]
                 clauses.append(sql.SQL('EXISTS (SELECT 1 FROM roadmesh.{} c WHERE c.{}=t.id AND c.workshop_id=t.workshop_id AND c.product_id::text=%s)').format(sql.Identifier(child), sql.Identifier(parent)))
@@ -242,6 +289,18 @@ class Collection:
                     clause = sql.SQL('TRUE' if expected else 'FALSE') if key in self.db.columns[self.name] else sql.SQL('(t.metadata ? {}){}').format(sql.Literal(key), sql.SQL('' if expected else ' = FALSE'))
                 elif op == '$type' and expected == 'string':
                     clause = sql.SQL("jsonb_typeof({}) = 'string'").format(field)
+                elif op == '$in' and self.db.columns[self.name].get(key) == 'uuid' and all(
+                    isinstance(item, (str, UUID)) for item in expected
+                ):
+                    # One bound array instead of thousands of OR predicates on list pages.
+                    ids = set()
+                    for item in expected:
+                        try:
+                            ids.add(UUID(str(item)))
+                        except ValueError:
+                            continue  # As for scalar equality, invalid UUIDs cannot match.
+                    clause = sql.SQL('t.{} = ANY(%s::uuid[])').format(sql.Identifier(key))
+                    args.append(list(ids))
                 elif op in ('$in', '$nin'):
                     parts, nested = [], []
                     for item in expected:
@@ -330,7 +389,7 @@ class Collection:
         await conn.execute(sql.SQL('INSERT INTO {} ({}) VALUES ({})').format(self.table,
             sql.SQL(',').join(map(sql.Identifier, values)), sql.SQL(',').join(sql.Placeholder() for _ in values)), list(values.values()))
         if items is not None:
-            await self._items(conn, doc, items)
+            await self._items(conn, doc, items, replace=False)
 
     def _split(self, doc):
         values, extra = {}, {}
@@ -353,12 +412,15 @@ class Collection:
             values[key] = value
         return values, extra
 
-    async def _items(self, conn, doc, items):
+    async def _items(self, conn, doc, items, *, replace=True):
         name, parent = CHILDREN[self.name]
-        await conn.execute(sql.SQL('DELETE FROM roadmesh.{} WHERE {}=%s AND workshop_id=%s').format(sql.Identifier(name), sql.Identifier(parent)), (UUID(doc['id']), UUID(doc['workshop_id'])))
+        if replace:
+            await conn.execute(sql.SQL('DELETE FROM roadmesh.{} WHERE {}=%s AND workshop_id=%s').format(sql.Identifier(name), sql.Identifier(parent)), (UUID(doc['id']), UUID(doc['workshop_id'])))
         child = self.db[name]
         for index, item in enumerate(items):
-            row = {**item, 'id': item.get('id', str(uuid4())), 'workshop_id':doc['workshop_id'], parent:doc['id']}
+            row = {**item, 'workshop_id': doc['workshop_id'], parent: doc['id']}
+            if 'id' not in row:
+                row['id'] = str(uuid4())
             if name != 'purchase_order_items':
                 row['position'] = index
             await child._insert(conn, row)
@@ -396,7 +458,8 @@ class Collection:
                         sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in values if k != pk), sql.Identifier(pk)),
                         [v for k,v in values.items() if k != pk] + [values[pk]])
                     if items is not None:
-                        await self._items(conn, doc, items)
+                        if items != original.get('items'):
+                            await self._items(conn, doc, items)
                         doc['items'] = items
                 result = project(doc if after else original, projection)
             return SimpleNamespace(matched_count=0 if inserted else len(rows), modified_count=len(rows), value=result)
@@ -452,7 +515,7 @@ class Cursor:
     async def to_list(self, length):
         c = self.collection
         condition, args = c.where(self.scope)
-        query = sql.SQL('SELECT {} AS doc FROM {} t WHERE {}').format(c.document(), c.table, condition)
+        query = sql.SQL('SELECT {} AS doc FROM {} t WHERE {}').format(c.document(self.projection), c.table, condition)
         if self.order:
             query += sql.SQL(' ORDER BY ') + sql.SQL(',').join(sql.SQL('{} {} NULLS {}').format(sql.SQL('t.{}').format(sql.Identifier(key)) if key in c.db.columns[c.name] else c.field(key), sql.SQL('DESC' if direction == -1 else 'ASC'), sql.SQL('LAST' if direction == -1 else 'FIRST')) for key, direction in self.order)
         maximum = min(length, self.maximum) if length is not None and self.maximum is not None else self.maximum if length is None else length

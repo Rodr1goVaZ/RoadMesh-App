@@ -1,8 +1,9 @@
+import { useStockMode } from "@/src/features/inventory/queries";
 import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { goBack } from "@/src/shared/utils/navigation";
 import React, { useState } from "react";
-import { View, Text, ScrollView, Pressable, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Text, ScrollView, FlatList, Pressable, KeyboardAvoidingView, Platform } from "react-native";
 import { AppAlert as Alert } from "@/src/shared/utils/alerts";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,11 +23,16 @@ export default function NewOrder() {
   const paddingHorizontal = useWorkspacePadding();
   const qc = useQueryClient();
   const { data: products = [] } = useQuery({ queryKey: ["products", "all"], queryFn: () => api.get("/products") });
-  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
+  const mode = useStockMode();
   const [requestKey] = useState(() => `order-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const [supplier, setSupplier] = useState("");
   const [items, setItems] = useState<{ product_id: string; product_name: string; quantity: string; unit_price: string; vat_rate: number }[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const supplierKey = supplier.trim().toLowerCase();
+  const availableProducts = React.useMemo(() => products.filter((p: any) =>
+    (!p.stock_method || mode.data?.mode === "pro") && (!p.supplier || p.supplier.trim().toLowerCase() === supplierKey)
+  ), [products, mode.data?.mode, supplierKey]);
 
   const add = (p: any) => {
     if (items.find(i => i.product_id === p.id)) return;
@@ -67,13 +73,11 @@ export default function NewOrder() {
 
           <View style={styles.card}>
             <Text style={styles.label}>Adicionar produto</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 4 }}>
-              {products.filter((p: any) => (!p.stock_method || mode.data?.mode === "pro") && (!p.supplier || p.supplier.trim().toLowerCase() === supplier.trim().toLowerCase())).map((p: any) => (
-                <Pressable key={p.id} onPress={() => add(p)} style={styles.chip}>
-                  <Text style={styles.chipTxt}>{p.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+            <FlatList horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 4 }}
+              data={availableProducts} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled"
+              renderItem={({ item }) => <Pressable onPress={() => add(item)} style={styles.chip}>
+                <Text style={styles.chipTxt}>{item.name}</Text>
+              </Pressable>} />
           </View>
 
           {items.map((it, idx) => (

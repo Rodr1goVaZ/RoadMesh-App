@@ -1,5 +1,4 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { Pressable, Text } from "react-native";
 import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { shadows } from "@/src/shared/theme/legacy";

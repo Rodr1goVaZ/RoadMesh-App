@@ -1,5 +1,5 @@
 import { hasFeature } from "@/src/core/auth/company-features";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";

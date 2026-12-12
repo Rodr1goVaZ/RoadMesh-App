@@ -327,6 +327,36 @@ def portal_account(workshop):
     return client, vehicle
 
 
+def test_portal_list_and_detail_share_latest_cover_without_internal_fields(workshop, portal_account):
+    from test_feature_regression import _tiny_png
+
+    staff = workshop["session"]
+    client, vehicle = portal_account
+    for _ in range(2):
+        media = checked(staff.post(f"{API}/media", files={"file": ("tiny.png", _tiny_png(), "image/png")}), 201)
+        photo = checked(staff.post(f"{API}/photos", json={
+            "vehicle_id": vehicle["id"], "media_id": media["id"], "zone": "interior", "caption": "Test",
+        }), 201)
+    vehicles = checked(client.get(f"{API}/portal/vehicles"))
+    assert [v["id"] for v in vehicles] == [vehicle["id"]]
+    detail = checked(client.get(f"{API}/portal/vehicles/{vehicle['id']}"))
+    assert vehicles[0]["cover"] == detail["cover"] == {"id": photo["id"], "media_id": media["id"]}
+
+
+def test_repeated_order_lines_check_each_quantity_and_apply_the_combined_stock(workshop):
+    session = workshop["session"]
+    p = checked(session.post(f"{API}/products", json={
+        "name": "Filter", "reference": uuid4().hex, "stock": 10,
+        "stock_method": "unit", "stock_unit": "un", "stock_precision": 0,
+    }), 201)
+    payload = order_payload(session, [part(p["id"], 2), part(p["id"], 1.5)], status="concluido")
+    assert session.post(f"{API}/work-orders", json=payload).status_code == 422
+    payload["items"][1]["quantity"] = 3
+    order = checked(session.post(f"{API}/work-orders", json=payload), 201)
+    assert len(order["items"]) == 2
+    assert checked(session.get(f"{API}/products/{p['id']}"))["stock"] == 5
+
+
 def test_appointment_suggestion_acceptance_rescheduling_and_cancellation(workshop, portal_account):
     from zoneinfo import ZoneInfo
     staff = workshop['session']; client, vehicle = portal_account
@@ -343,6 +373,10 @@ def test_appointment_suggestion_acceptance_rescheduling_and_cancellation(worksho
     assert staff.post(f"{API}/appointments/{aid}/action", json={"action": "confirm"}).status_code == 409
     row = next(a for a in checked(client.get(f"{API}/portal/appointments")) if a['id'] == aid)
     assert row['status'] == 'cancelada'
+    assert row["client_name"] == "Appointment owner"
+    assert row["vehicle"] == {"license_plate": "AP-00-PT", "make": "Test", "model": "Car"}
+    staff_row = next(a for a in checked(staff.get(f"{API}/appointments")) if a["id"] == aid)
+    assert staff_row["vehicle"] == row["vehicle"] == appointment["vehicle"]
     assert [e['action'] for e in row['events']] == ['created', 'suggest', 'accept_suggestion', 'rescheduled', 'confirm', 'cancel']
 
 

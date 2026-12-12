@@ -1,5 +1,5 @@
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Modal, View, FlatList, Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";

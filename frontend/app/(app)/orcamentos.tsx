@@ -2,7 +2,6 @@ import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useListState } from "@/src/shared/hooks/useListState";
 import { YearFilter } from "@/src/shared/ui/YearFilter";
-import React from "react";
 import { View, Text, FlatList, ActivityIndicator } from "react-native";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";

@@ -1,5 +1,5 @@
 import { isValidEmail } from "@/src/shared/utils/validation";
-import React, { useState } from "react";
+import { useState } from "react";
 import { AreaPage, useAreaStyles } from "@/src/shared/layout/AreaUI";
 import { Input } from "@/src/shared/ui/Input";
 import { Button } from "@/src/shared/ui/Button";

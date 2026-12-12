@@ -1,11 +1,25 @@
 """Transaction boundaries, persistent uniqueness and service-level revenue."""
 
+import asyncio
+
 from fastapi import HTTPException
 from pymongo import ASCENDING
 from pymongo.errors import DuplicateKeyError, OperationFailure
 from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference
 from pymongo.write_concern import WriteConcern
+
+
+def tenant_filter(user, extra=None, **fields):
+    """Always scope shared records to the current workshop."""
+    return {**(extra or {}), **fields, "workshop_id": user["workshop_id"]}
+
+
+async def count_batch(db, queries):
+    """Independent reads only, outside write transactions."""
+    if getattr(db, "is_postgres", False) is True:
+        return await db.count_batch(queries)
+    return await asyncio.gather(*(db[name].count_documents(scope) for name, scope in queries))
 
 
 async def transact(db, operation):
@@ -46,6 +60,7 @@ async def initialize_integrity(db):
         "clients",
         "vehicles",
         "products",
+        "product_records",
         "work_orders",
         "quotes",
         "invoices",
@@ -65,7 +80,6 @@ async def initialize_integrity(db):
         for name in ("work_orders", "products"):
             await db[name].create_index([("workshop_id", 1), ("request_key", 1)], unique=True,
                 partialFilterExpression={"request_key": {"$type": "string"}})
-        await db.counters.create_index("id", unique=True)
         await db.platform_service_periods.create_index([('workshop_id', 1), ('period', 1)], unique=True)
         await db.platform_service_movements.create_index([('workshop_id', 1), ('idempotency_key', 1)], unique=True)
         await db.platform_service_movements.create_index('reverses_id', unique=True, partialFilterExpression={'reverses_id': {'$type': 'string'}})
@@ -123,7 +137,7 @@ async def initialize_integrity(db):
         )
 
 
-def revenue_pipeline(scope, since=None):
+def revenue_pipeline(scope, since=None, *, by_workshop=False):
     """Count a service once when FT and FR both exist; date = first issuance."""
     pipeline = [
         {"$match": {**scope, "document_type": {"$in": ["fatura", "fatura_recibo"]}}},
@@ -137,7 +151,10 @@ def revenue_pipeline(scope, since=None):
     ]
     if since:
         pipeline.append({"$match": {"first_issued": {"$gte": since}}})
-    return [*pipeline, {"$group": {"_id": None, "total": {"$sum": "$amount"}}}, {"$project": {"_id": 0, "total": 1}}]
+    pipeline.append({"$group": {"_id": "$_id.workshop_id" if by_workshop else None, "total": {"$sum": "$amount"}}})
+    if not by_workshop:
+        pipeline.append({"$project": {"_id": 0, "total": 1}})
+    return pipeline
 
 
 async def normalize_legacy_identifiers(db):
@@ -148,8 +165,7 @@ async def normalize_legacy_identifiers(db):
     pending=[]
     for collection in ('clients','vehicles','products'):
         groups=Counter()
-        docs=await db[collection].find({}, {'_id':0}).to_list(None)
-        for doc in docs:
+        async for doc in db[collection].find({}, {'_id': 0}):
             keys=normalized_keys(collection,doc)
             for field,value in keys.items():
                 if value:

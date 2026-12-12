@@ -2,7 +2,7 @@ import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { router } from "expo-router";
 import { hasFeature } from "@/src/core/auth/company-features";
 import { useAuth } from "@/src/core/auth/AuthProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text } from "react-native";
 import { radius, spacing, shadows } from "@/src/shared/theme/legacy";
 import { formatDate, formatEUR } from "@/src/shared/utils/format";

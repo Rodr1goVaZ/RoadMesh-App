@@ -4,48 +4,10 @@
 // Usage: import { storage } from "@/src/core/storage"; await storage.getItem(key, fallback);
 // No Keychain on web — secure* helpers reuse AsyncStorage (no expo-secure-store).
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { AssertNoExtras, StorageBase, StorageItemValue } from "@/src/core/storage/storage-base";
 
 export class Storage extends StorageBase {
-  // General KV — backed by AsyncStorage (its built-in web shim uses IndexedDB).
-  async getItem<Fallback extends StorageItemValue>(
-    key: string,
-    fallback: Fallback,
-  ): Promise<Fallback | null> {
-    try {
-      const raw = await AsyncStorage.getItem(key);
-      return this.retrieve(raw, fallback);
-    } catch (e) {
-      this.warn("getItem", key, e);
-      return fallback;
-    }
-  }
-
-  async setItem<Value extends StorageItemValue>(
-    key: string,
-    value: Value,
-  ): Promise<boolean> {
-    try {
-      await AsyncStorage.setItem(key, JSON.stringify(value));
-      return true;
-    } catch (e) {
-      this.warn("setItem", key, e);
-      return false;
-    }
-  }
-
-  async removeItem(key: string): Promise<boolean> {
-    try {
-      await AsyncStorage.removeItem(key);
-      return true;
-    } catch (e) {
-      this.warn("removeItem", key, e);
-      return false;
-    }
-  }
-
   // Browsers have no Keychain — secure* helpers fall through to AsyncStorage.
   async secureGet<Fallback extends StorageItemValue>(
     key: string,
@@ -69,5 +31,4 @@ export class Storage extends StorageBase {
 export const storage = new Storage();
 
 // Compile-time guard: any new method must be declared in storage-base.ts first.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- intentional compile-time-only assertion
-type _NoExtras = AssertNoExtras<Exclude<keyof Storage, keyof StorageBase>>;
+export type StorageContractCheck = AssertNoExtras<Exclude<keyof Storage, keyof StorageBase>>;

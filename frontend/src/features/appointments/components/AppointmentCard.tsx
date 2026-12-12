@@ -1,8 +1,7 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";
-import { useNow } from "@/src/shared/hooks/useNow";
 import { Panel, useAreaStyles } from "@/src/shared/layout/AreaUI";
 import { Button } from "@/src/shared/ui/Button";
 import { Input } from "@/src/shared/ui/Input";
@@ -10,13 +9,12 @@ import { Feedback } from "@/src/shared/ui/Feedback";
 import { appointmentLocal, localToInputs } from "@/src/features/appointments/components/AppointmentForm";
 export const APPOINTMENT_STATUS: Record<string, string> = { agendada: "Agendada · Aguarda confirmação", confirmada: "Confirmada", concluida: "Concluída", cancelada: "Cancelada" };
 export function appointmentLabel(local: string) { const { date, time } = localToInputs(local); return `${date} às ${time}`; }
-export function AppointmentCard({ item, portal, onEdit }: { item: any; portal: boolean; onEdit: (item: any) => void }) {
+export function AppointmentCard({ item, portal, onEdit, future }: { item: any; portal: boolean; future: boolean; onEdit: (item: any) => void }) {
   const areaStyles = useAreaStyles();
 
-  const now = useNow();
   const qc = useQueryClient(); const [details, setDetails] = useState(false); const [confirm, setConfirm] = useState(""); const [suggest, setSuggest] = useState(false);
   const [date, setDate] = useState(""); const [time, setTime] = useState(""); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const open = ["agendada", "confirmada"].includes(item.status); const future = new Date(item.scheduled_at).getTime() > now;
+  const open = ["agendada", "confirmada"].includes(item.status);
   const prefix = portal ? "/portal/appointments" : "/appointments";
   const action = async (kind: string) => {
     setBusy(true); setError("");

@@ -14,16 +14,12 @@ from pymongo import ReturnDocument
 from roadmesh.core.access_control import StrictModel
 from roadmesh.core.identifiers import identifier, timestamp
 from roadmesh.domain.business_rules import fingerprint
-from roadmesh.infrastructure.database.integrity import transact
+from roadmesh.infrastructure.database.integrity import tenant_filter as scope, transact
 
 Control = Literal["unit", "volume", "weight", "estimated", "untracked"]
 UNITS = {"unit": ("un",), "volume": ("L", "mL"), "weight": ("kg", "g"), "estimated": ("un",), "untracked": ("un",)}
 COUNT_MODULE = "stock_inventory"
 MANUAL_TYPES = {"purchase": 1, "consumption": -1, "return": 1, "adjustment_in": 1, "adjustment_out": -1}
-
-
-def scope(user, **values):
-    return {"workshop_id": user["workshop_id"], **values}
 
 
 def check_quantity(product, quantity):
@@ -50,6 +46,27 @@ def validate_product_settings(product):
             check_quantity(product, product[field])
     if product.get("stock_target") is not None and product["stock_target"] < product["min_stock"]:
         raise HTTPException(422, "O stock alvo deve ser igual ou superior ao mínimo.")
+
+
+def catalogue_scope(user, *, category, supplier, search, status, low):
+    """Apply identical stock filters before pagination and CSV export."""
+    query = scope(user)
+    if status != "all":
+        query["archived"] = True if status == "archived" else {"$ne": True}
+    if category:
+        query["category"] = category
+    if supplier:
+        query["supplier"] = supplier
+    if search:
+        regex = {"$regex": re.escape(search), "$options": "i"}
+        query["$or"] = [{key: regex} for key in ("name", "reference", "manufacturer_reference", "barcode", "supplier")]
+    if low:
+        # Archived, untracked and unknown balances never generate alerts.
+        if status == "archived":
+            return scope(user, id={"$in": []})
+        query.update(archived={"$ne": True}, stock_method={"$ne": "untracked"}, stock={"$ne": None})
+        query["$expr"] = {"$lte": ["$stock", "$min_stock"]}
+    return query
 
 
 def stock_state(product):
@@ -125,21 +142,24 @@ def register_stock(api, db, access, apply_delta):
     revision_query = Query(ge=1)
     @api.get("/stock/overview")
     async def overview(user=workshop):
-        products = await db.products.find(scope(user), {"_id": 0}).to_list(None)
-        active = [(p, stock_state(p)) for p in products if not p.get("archived")]
         from roadmesh.modules.operations.stock_pro import is_stock_pro
 
         manager = await access.is_workshop_manager(user)
         pro_manager = manager and await is_stock_pro(db, user)
+        fields = {"_id": 0, "stock": 1, "min_stock": 1, "stock_method": 1}
+        if manager:
+            fields.update(id=1, name=1)
+        totals = {"active": 0, "low": 0, "empty": 0}
+        alerts = []
+        async for product in db.products.find(scope(user, archived={"$ne": True}), fields):
+            totals["active"] += 1
+            state = stock_state(product)
+            if state in ("low", "empty"):
+                totals[state] += 1
+                if manager:
+                    alerts.append({"id": product["id"], "name": product["name"], "stock": product["stock"], "state": state})
         movements = await db.stock_movements.find(scope(user), {"_id": 0}).sort("created_at", -1).to_list(5)
-        return {
-            "active": len(active),
-            "low": sum(state == "low" for _, state in active),
-            "empty": sum(state == "empty" for _, state in active),
-            "alerts": [{"id": p["id"], "name": p["name"], "stock": p["stock"], "state": state}
-                for p, state in active if manager and state in {"empty", "low"}],
-            "recent": [movement_view(m, pro_manager) for m in movements],
-        }
+        return {**totals, "alerts": alerts, "recent": [movement_view(m, pro_manager) for m in movements]}
 
     @api.put("/stock/articles/{product_id}/archive")
     async def archive(product_id: str, archived: bool = True, user=workshop):
@@ -285,8 +305,14 @@ def register_stock(api, db, access, apply_delta):
                 raise HTTPException(409, "A contagem foi alterada entretanto. Atualize a página.")
             if set(body.quantities) != {line["product_id"] for line in record["lines"]}:
                 raise HTTPException(422, "Indique uma quantidade contada para cada artigo.")
+            products = await db.products.find(
+                scope(user, id={"$in": list(body.quantities)}),
+                {"_id": 0, "id": 1, "stock_method": 1, "stock_precision": 1},
+                session=session,
+            ).to_list(None)
+            by_id = {product["id"]: product for product in products}
             for line in record["lines"]:
-                product = await db.products.find_one(scope(user, id=line["product_id"]), {"_id": 0}, session=session)
+                product = by_id.get(line["product_id"])
                 counted = body.quantities[line["product_id"]]
                 if not product or not counted.is_finite() or counted < 0 or counted > 1000000000 or counted != counted.quantize(Decimal(".0001")):
                     raise HTTPException(422, "Quantidade contada inválida.")
@@ -345,20 +371,13 @@ def register_stock(api, db, access, apply_delta):
     async def export(category: str | None = None, supplier: str | None = None, search: str = "",
             status: Literal["active", "archived", "all"] = "active", low: bool = False, user=workshop):
         await access.require_workshop_manager(user)
-        query = scope(user)
-        if category:
-            query["category"] = category
-        if supplier:
-            query["supplier"] = supplier
-        if search:
-            regex = {"$regex": re.escape(search), "$options": "i"}
-            query["$or"] = [{key: regex} for key in ("name", "reference", "manufacturer_reference", "barcode", "supplier")]
-        products = await db.products.find(query, {"_id": 0}).sort("name", 1).to_list(None)
+        query = catalogue_scope(user, category=category, supplier=supplier, search=search, status=status, low=low)
+        fields = {"_id": 0, "reference": 1, "name": 1, "category": 1, "supplier": 1, "stock_unit": 1,
+                  "stock_method": 1, "stock": 1, "min_stock": 1, "archived": 1}
+        products = await db.products.find(query, fields).sort([("name", 1), ("id", 1)]).to_list(None)
         snapshot = timestamp()
         rows = ((p["reference"], p["name"], p.get("category"), p.get("supplier"), p.get("stock_unit"),
             None if p.get("stock_method") == "untracked" else p.get("stock"), stock_state(p),
-            "Sim" if p.get("stock_method") == "estimated" else "Não", snapshot) for p in products
-            if (status == "all" or bool(p.get("archived")) == (status == "archived"))
-            and (not low or stock_state(p) in {"empty", "low"}))
+            "Sim" if p.get("stock_method") == "estimated" else "Não", snapshot) for p in products)
         return {"filename": "inventario-operacional.csv", "csv": csv_text(
             ("Referência", "Artigo", "Categoria", "Fornecedor", "Unidade", "Quantidade", "Estado", "Estimado", "Data UTC"), rows)}

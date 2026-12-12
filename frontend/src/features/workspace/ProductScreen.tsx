@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, View, Share } from "react-native";
 import { router, useLocalSearchParams, Redirect, Href } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

@@ -1,5 +1,5 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Button } from '@/src/shared/ui/Button';

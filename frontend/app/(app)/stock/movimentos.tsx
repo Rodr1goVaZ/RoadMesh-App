@@ -1,3 +1,4 @@
+import { useStockMode, useStockLocations, useProductSearch } from "@/src/features/inventory/queries";
 
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -38,15 +39,13 @@ export default function Movements() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef({ payload: "", key: "" });
-  const products = useQuery<Article[]>({ queryKey: ["products", "movement", search], enabled: manager && adding,
-    queryFn: () => api.get(`/products?limit=25&search=${encodeURIComponent(search)}`) });
+  const products = useProductSearch(search, 25, manager && adding);
   const orders = useQuery<{ id: string; number: string; client_name: string }[]>({ queryKey: ["work-orders", "stock-returns"],
     enabled: manager && adding && kind === "return", queryFn: () => api.get("/work-orders?status_filter=concluido&limit=30") });
   const selected = useQuery<Article>({ queryKey: ["product", product], enabled: !!product && adding, queryFn: () => api.get(`/products/${product}`) });
-  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
+  const mode = useStockMode();
   const pro = mode.data?.mode === "pro";
-  const locations = useQuery<{ id: string; title: string }[]>({ queryKey: ["stock-pro", "locations"], enabled: pro && adding && manager,
-    queryFn: () => api.get("/stock/pro/locations") });
+  const locations = useStockLocations(pro && adding && manager);
   const history = useQuery<{ items: StockMovement[]; total: number }>({
     queryKey: ["history", "stock", initial, page],
     queryFn: () => api.get(`/history/stock?skip=${page * 30}&limit=30${initial ? "&product_id=" + encodeURIComponent(initial) : ""}`),

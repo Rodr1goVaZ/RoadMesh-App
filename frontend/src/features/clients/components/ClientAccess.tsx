@@ -1,5 +1,5 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";
@@ -37,4 +37,4 @@ export function ClientAccess({ client }: { client: any }) {
     <Feedback testID="client-portal-access-error" error message={error} />
   </View>;
 }
-const useStyles = createThemedStyles((theme) => {  return ({ wrap: { gap: 12, paddingVertical: 20 } }); });
+const useStyles = createThemedStyles(() => { return ({ wrap: { gap: 12, paddingVertical: 20 } }); });

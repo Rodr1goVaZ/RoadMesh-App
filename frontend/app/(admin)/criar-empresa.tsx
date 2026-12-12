@@ -1,4 +1,3 @@
-import React from "react";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { CompanyFormScreen } from "@/src/features/administration/components/CompanyFormScreen";
 export default function CreateCompany() {

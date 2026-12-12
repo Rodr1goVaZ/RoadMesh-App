@@ -1,5 +1,4 @@
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { View, useWindowDimensions } from "react-native";
 import { Tabs, useSegments, Redirect } from "expo-router";
 import { RoleGate } from "@/src/features/auth/components/RoleGate";

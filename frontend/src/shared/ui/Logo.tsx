@@ -1,10 +1,5 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { Image, View, Text } from "react-native";
-
-import { API_BASE } from "@/src/core/http/api";
-
-export const LOGO_URL = `${API_BASE}/brand/logo.png?v=transparent-1`;
 
 export function Logo({ size = 48, testID = "roadmesh-logo" }: { size?: number; testID?: string }) {
   const styles = useStyles();

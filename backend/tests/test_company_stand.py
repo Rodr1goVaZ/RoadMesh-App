@@ -72,7 +72,9 @@ def test_company_isolation_for_inventory_leads_sales_and_shared_clients(company)
 def test_sale_is_idempotent_and_shared_vehicle_can_receive_workshop_service(company):
     c = company(['workshop', 'stand']); s = c['session']; item = stock(s)
     lead = checked(s.post(API+'/stand/leads', json={'client_id': c['client']['id'], 'inventory_id': item['id'], 'notes': 'Interested'}), 201)
-    assert checked(s.get(API+'/stand/leads'))[0]['client_name'] == 'Shared Buyer'
+    saved_lead = checked(s.get(API+'/stand/leads'))[0]
+    assert saved_lead['id'] == lead['id']
+    assert saved_lead['client_name'] == 'Shared Buyer'
     payload = {'client_id': c['client']['id'], 'inventory_id': item['id'], 'amount': 13000, 'idempotency_key': str(uuid4())}
     first = checked(s.post(API+'/stand/sales', json=payload), 201)
     again = checked(s.post(API+'/stand/sales', json=payload), 201)
@@ -127,31 +129,29 @@ def test_database_sales_immutable_and_cross_company_foreign_keys(pg, company):
         pg.execute('UPDATE roadmesh.stand_inventory SET vehicle_id=%s WHERE id=%s', (sale['vehicle_id'], stock(b['session'])['id']))
 
 
-def test_version5_snapshot_can_be_restored_locally(pg, company, tmp_path):
+def test_current_snapshot_can_be_restored_locally(pg, company, tmp_path):
     import json
     import os
     import sys
     from pathlib import Path
-    from psycopg import sql
     runtime = os.environ.get('ROADMESH_TEST_PGLITE_RUNTIME')
     if not runtime:
         pytest.skip('The standalone restore verifier requires the supplied PGlite runtime')
     c = company(['stand']); item = stock(c['session'])
     checked(c['session'].post(API+'/stand/sales', json={'client_id': c['client']['id'], 'inventory_id': item['id'], 'amount': 12000, 'idempotency_key': str(uuid4())}), 201)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
-    from backup_staging import TABLES
+    from schema_tables import tables_for_version
+    from snapshots import snapshot_query
     from verify_staging_backup import verify
-    tables = TABLES + ['stand_inventory', 'stand_leads', 'stand_sales', 'platform_service_periods', 'platform_service_movements', 'module_presets']
-    pairs = []
-    for name in tables:
-        pairs.extend([sql.Literal(name), sql.SQL("(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM roadmesh.{} t)").format(sql.Identifier(name))])
-    raw = pg.execute(sql.SQL("""WITH snapshot AS (SELECT jsonb_build_object({}) AS tables)
-      SELECT jsonb_build_object('format','roadmesh-snapshot-v1','timezone',current_setting('TimeZone'),
-       'schema_version',obj_description('roadmesh'::regnamespace,'pg_namespace'),'tables',tables,
-       'counts',(SELECT jsonb_object_agg(key,jsonb_array_length(value)) FROM jsonb_each(tables)))::text AS raw
-      FROM snapshot""").format(sql.SQL(',').join(pairs))).fetchone()['raw']
+    version = pg.execute("SELECT obj_description('roadmesh'::regnamespace,'pg_namespace') AS version").fetchone()['version']
+    tables = tables_for_version(version)
+    actual = pg.execute("SELECT tablename FROM pg_tables WHERE schemaname='roadmesh'").fetchall()
+    assert set(tables) == {row['tablename'] for row in actual}
+    snapshot = pg.execute(snapshot_query(tables)).fetchone()
+    raw = snapshot['raw']
+    assert snapshot['total'] == sum(json.loads(raw)['counts'].values())
     path = tmp_path / 'disposable-snapshot.json'
-    path.write_text(raw)
+    path.write_text(raw, encoding='utf-8')
     report_path = tmp_path / 'restore-report.json'
     assert verify(path, Path(runtime), report_path=report_path) == 0
-    assert json.loads(report_path.read_text())['tables'] == 33
+    assert json.loads(report_path.read_text())['tables'] == len(tables)

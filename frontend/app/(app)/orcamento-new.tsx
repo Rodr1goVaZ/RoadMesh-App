@@ -2,7 +2,7 @@ import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { ClientVehicleFields } from "@/src/shared/pickers/RelationPicker";
 import { useAuth } from "@/src/core/auth/AuthProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, ScrollView, Pressable, KeyboardAvoidingView, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";

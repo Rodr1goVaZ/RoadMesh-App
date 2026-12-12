@@ -8,20 +8,21 @@ Não foi feita uma ligação à instância Supabase do utilizador. Não são nec
 
 ## 1. Completar o SQL
 
-No SQL Editor do Supabase:
-
-- Se já criou as 22 tabelas com o ficheiro inicial: execute **apenas** `backend/sql/002_backend_compatibility.sql`, uma vez.
-- Numa instalação nova: execute `001_initial.sql` e depois `002_backend_compatibility.sql`.
-
-Não volte a executar o SQL inicial sobre o esquema existente. Ambos os ficheiros usam transações e falham se não encontrarem a estrutura esperada. Não apagam nem alteram `public`, `auth` ou dados antigos. O complemento ajusta números de OS, precisão de quantidades/preços, campos de fotografias, contadores e metadados extensíveis. Mantém 22 tabelas.
-
-Pode confirmar a instalação com:
+Antes de atualizar uma base existente, faça uma cópia de segurança, valide o restauro e confirme a versão atual.
 
 ```sql
 SELECT obj_description('roadmesh'::regnamespace, 'pg_namespace');
 ```
 
-O resultado deverá indicar `RoadMesh PostgreSQL schema version 2; private server access`.
+Aplique apenas as migrações em falta de [backend/sql](../../backend/sql). Valide primeiro numa base de testes. Não repita uma migração já aplicada.
+
+1. Numa base nova, execute `001_initial.sql` e `002_backend_compatibility.sql`. Se já tiver aplicado a 001, comece pela 002.
+2. Antes da 003, execute `003_preflight.sql` e reveja eventuais conflitos. Depois aplique `003_business_modules.sql`.
+3. A migração `004_runtime_role.sql` é opcional e configura o grupo de acesso da API.
+4. Aplique por ordem `005_company_modules_stand.sql`, `006_platform_service_ledger.sql`, `007_module_presets.sql` e `008_product_catalog.sql`. A API atual verifica a presença das 34 tabelas no arranque.
+5. Aplique `009_raro_stock.sql` para suportar quantidades fracionadas nas encomendas e os índices de idempotência. Esta migração é necessária para ativar RaRo Stock Pro.
+
+Após a 009, a consulta acima deverá devolver `RoadMesh PostgreSQL schema version 9; private server access`.
 
 As tabelas têm RLS ativado e não dão permissões aos perfis de browser `anon` ou `authenticated`. **Não adicione `roadmesh` aos schemas expostos da Data API**. A interface comunica com a API FastAPI; nunca recebe a ligação PostgreSQL. A ligação `postgres` que o painel fornece é uma conta privilegiada: fica apenas no backend, e a API aplica os filtros de oficina/cliente. RLS sem políticas não isola utilizadores quando a ligação é feita pelo proprietário das tabelas. Uma conta SQL dedicada pode ser configurada antes de alargar a utilização para produção.
 

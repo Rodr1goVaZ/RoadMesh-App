@@ -1,5 +1,5 @@
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/src/core/http/api';

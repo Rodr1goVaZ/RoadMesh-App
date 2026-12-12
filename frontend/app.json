@@ -4,7 +4,7 @@
     "slug": "frontend",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/roadmesh-favicon.png",
+    "icon": "./public/roadmesh-icon-v2.png",
     "scheme": "frontend",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -21,7 +21,7 @@
         "android.permission.CAMERA"
       ],
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/roadmesh-favicon.png",
+        "foregroundImage": "./public/roadmesh-icon-v2.png",
         "backgroundColor": "#FFFFFF"
       },
       "package": "com.emergent.meshworkshop.v4s3w1"
@@ -29,7 +29,7 @@
     "web": {
       "bundler": "metro",
       "output": "single",
-      "favicon": "./assets/images/roadmesh-favicon.png",
+      "favicon": "./public/roadmesh-icon-v2.png",
       "lang": "pt-PT",
       "themeColor": "#650D0D",
       "description": "RoadMesh · Gestão de oficinas"

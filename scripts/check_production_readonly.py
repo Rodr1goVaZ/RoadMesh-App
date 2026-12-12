@@ -3,8 +3,6 @@
 No migration, account operation, merge, DELETE, UPDATE, GRANT or schema changes.
 """
 import argparse
-import hashlib
-from datetime import datetime,timezone
 from pathlib import Path
 
 import psycopg
@@ -14,7 +12,8 @@ from dotenv import dotenv_values
 
 ROOT=Path(__file__).resolve().parents[1]
 PRODUCTION_REF='gpzrzmdjcpzhndvqreqa'
-from schema_tables import BASE, BUSINESS as EXTRA, tables_for_version
+from schema_tables import tables_for_version
+from snapshots import save_snapshot, snapshot_query
 
 
 def connection():
@@ -42,24 +41,17 @@ def main():
         tables=tables_for_version(version)
         actual={r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname='roadmesh'")}
         if actual!=set(tables):raise ValueError('Lista de tabelas inesperada; backup incompleto recusado.')
-        counts={t:conn.execute(sql.SQL('SELECT count(*) FROM {}').format(sql.Identifier('roadmesh',t))).fetchone()[0] for t in tables}
-        print(f'Produção consultada apenas em leitura: {len(tables)} tabelas, {sum(counts.values())} registos.')
         if args.backup:
-            pairs=[]
-            for t in tables:
-                pairs.extend([sql.Literal(t),sql.SQL("(SELECT COALESCE(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM {} t)").format(sql.Identifier('roadmesh',t))])
-            query=sql.SQL("""WITH snapshot AS (SELECT jsonb_build_object({}) AS tables)
-              SELECT jsonb_build_object('format','roadmesh-snapshot-v1','created_at',clock_timestamp(),
-              'timezone',current_setting('TimeZone'),'schema_version',obj_description('roadmesh'::regnamespace,'pg_namespace'),
-              'counts',(SELECT jsonb_object_agg(key,jsonb_array_length(value)) FROM jsonb_each(tables)),
-              'tables',tables)::text FROM snapshot""").format(sql.SQL(',').join(pairs))
-            raw=conn.execute(query).fetchone()[0]
-            folder=ROOT/'.demo/backups'/('production-readonly-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
-            folder.mkdir(mode=0o700)
-            p=folder/'snapshot.json';p.write_text(raw+'\n');p.chmod(0o600)
-            checksum=hashlib.sha256(p.read_bytes()).hexdigest()
-            proof=folder/'SHA256.txt';proof.write_text(checksum+'  snapshot.json\n');proof.chmod(0o600)
-            print('Snapshot privado guardado em '+str(folder.relative_to(ROOT)))
+            raw, total = conn.execute(snapshot_query(tables)).fetchone()
+        else:
+            counts = sql.SQL(' UNION ALL ').join(
+                sql.SQL('SELECT count(*) FROM {}').format(sql.Identifier('roadmesh', name)) for name in tables
+            )
+            total = sum(row[0] for row in conn.execute(counts))
+        print(f'Produção consultada apenas em leitura. {len(tables)} tabelas, {total} registos.')
+        if args.backup:
+            path = save_snapshot(ROOT, 'production-readonly-', raw)
+            print('Snapshot privado guardado em '+str(path.parent.relative_to(ROOT)))
     return 0
 
 

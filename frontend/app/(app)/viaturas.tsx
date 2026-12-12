@@ -1,6 +1,7 @@
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
 import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useEffect, useState } from "react";
+import { useState } from "react";
 import { View, Text, FlatList, Pressable, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
@@ -19,9 +20,8 @@ export default function Vehicles() {
   const paddingHorizontal = useWorkspacePadding();
 
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  useEffect(() => { const timer = setTimeout(() => setQuery(search), 250); return () => clearTimeout(timer); }, [search]);
-  const { data = [], isLoading, error, refetch } = useQuery({ queryKey: ["vehicle-search", query], queryFn: () => api.get(`/vehicles?search=${encodeURIComponent(query)}`) });
+  const query = useDebouncedSearch(search);
+  const { data = [], isLoading, error, refetch } = useQuery({ queryKey: ["vehicle-search", query], queryFn: ({ signal }) => api.get(`/vehicles?search=${encodeURIComponent(query)}`, signal) });
   const searching = isLoading || query !== search;
   return <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.screen}>
     <ScreenHeader title="Pesquisar matrícula" back testID="vehicle-search-header" />

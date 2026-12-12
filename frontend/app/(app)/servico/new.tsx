@@ -4,7 +4,7 @@ import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvide
 import { ClientVehicleFields } from "@/src/shared/pickers/RelationPicker";
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { goBack } from "@/src/shared/utils/navigation";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, ScrollView, Pressable, KeyboardAvoidingView, Platform } from "react-native";
 import { AppAlert as Alert } from "@/src/shared/utils/alerts";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

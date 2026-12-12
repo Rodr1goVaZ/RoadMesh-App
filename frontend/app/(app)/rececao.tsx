@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text } from "react-native";
 import { router } from "expo-router";
 import { AreaPage, Panel, useAreaStyles } from "@/src/shared/layout/AreaUI";

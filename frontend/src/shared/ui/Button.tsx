@@ -1,5 +1,5 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useContext } from "react";
+import { useContext } from "react";
 import { Pressable, Text, ActivityIndicator, ViewStyle, ColorValue } from "react-native";
 import { radius, spacing } from "@/src/shared/theme/legacy";
 import { PortalVisualContext } from "@/src/features/portal/theme";
@@ -52,7 +52,7 @@ export function Button({ title, onPress, variant = "primary", loading, disabled,
     </Pressable>
   );
 }
-const useStyles = createThemedStyles((theme) => {   return ({
+const useStyles = createThemedStyles(() => { return ({
   btn: { minHeight: 48, paddingVertical: 14, paddingHorizontal: spacing.lg, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
   txt: { fontSize: 15, fontWeight: "700" },
 }); });

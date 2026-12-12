@@ -1,6 +1,6 @@
 import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, ScrollView, KeyboardAvoidingView, Platform } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

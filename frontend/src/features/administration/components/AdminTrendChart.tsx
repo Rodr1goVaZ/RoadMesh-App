@@ -1,5 +1,4 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { formatEUR } from '@/src/shared/utils/format';

@@ -12,12 +12,11 @@ from pydantic import Field
 from roadmesh.core.access_control import StrictModel
 from roadmesh.core.identifiers import identifier, timestamp
 from roadmesh.domain.business_rules import fingerprint, money, text
-from roadmesh.infrastructure.database.integrity import transact
+from roadmesh.infrastructure.database.integrity import tenant_filter as scope, transact
 from roadmesh.modules.operations.stock import (
     COUNT_MODULE,
     csv_text,
     movement_view,
-    scope,
 )
 
 DEFAULT_LOCATION = "default"
@@ -90,7 +89,7 @@ def apply_cost(product, change, balance, kind, incoming_cost):
 
 async def pending_quantities(db, user, session=None):
     pending = defaultdict(Decimal)
-    orders = await db.purchase_orders.find(scope(user, status={"$in": list(OPEN_ORDERS)}), {"_id": 0}, session=session).to_list(None)
+    orders = await db.purchase_orders.find(scope(user, status={"$in": list(OPEN_ORDERS)}), {"_id": 0, "items": 1}, session=session).to_list(None)
     for order in orders:
         for line in order["items"]:
             pending[line["product_id"]] += Decimal(str(line["quantity"])) - Decimal(str(line.get("received_quantity", 0)))
@@ -226,7 +225,7 @@ def register_stock_pro(api, db, access, apply_delta):
         await manager_pro(user)
         pending = await pending_quantities(db, user)
         products = await db.products.find(scope(user), {"_id": 0}).sort([("supplier", 1), ("name", 1)]).to_list(None)
-        return [row for p in products if (row := restock_row(p, pending[p["id"]])) is not None]
+        return [row for p in products if (row := restock_row(p, pending.get(p["id"], Decimal(0)))) is not None]
 
     @api.post("/stock/pro/replenishment/{product_id}/draft")
     async def propose(product_id: str, user=workshop):
@@ -267,8 +266,27 @@ def register_stock_pro(api, db, access, apply_delta):
             product_scope["id"] = product_id
         if supplier:
             product_scope["supplier"] = supplier
-        products = await db.products.find(product_scope, {"_id": 0}).sort("name", 1).to_list(None)
+        products = []
+        if output != "csv":
+            fields = {"_id": 0, "id": 1, "name": 1, "category": 1, "stock": 1, "stock_unit": 1,
+                      "stock_method": 1, "stock_cost_basis": 1, "stock_locations": 1}
+            products = await db.products.find(product_scope, fields).sort("name", 1).to_list(None)
         categories = {p["id"]: p.get("category") for p in products}
+        valuations = []
+        for p in products:
+            if p.get("stock_method") == "untracked":
+                continue
+            qty = sum(location_balance(p, loc) for loc in location_ids) if location_ids else Decimal(str(p["stock"]))
+            if not qty:
+                continue
+            average = p.get("stock_cost_basis")
+            valuations.append({"product_id": p["id"], "name": p["name"], "category": p.get("category"), "quantity": float(qty),
+                "unit": p.get("stock_unit"), "average": average, "value": str(money(qty * Decimal(average))) if average is not None else None})
+        if output == "valuation_csv":
+            return {"filename": "valorizacao-stock-pro.csv", "csv": csv_text(
+                ("Artigo", "Categoria", "Quantidade", "Unidade", "Custo médio", "Valor", "Estado"),
+                ((row["name"], row["category"], row["quantity"], row["unit"], row["average"], row["value"],
+                  "Custo incompleto" if row["value"] is None else "Valorizado") for row in valuations))}
         zone = ZoneInfo("Europe/Lisbon")
         since = datetime.combine(start, time.min, zone) if start else None
         until = datetime.combine(end, time.max, zone) if end else None
@@ -276,6 +294,7 @@ def register_stock_pro(api, db, access, apply_delta):
             "product_id": product_id, "kind": kind, "supplier": supplier, "work_order_id": work_order_id, "actor_id": actor_id,
         }.items() if value})
         movements = []
+        movement_count = 0
         actors = {}
         consumption = defaultdict(lambda: {"quantity": Decimal(0), "value": Decimal(0), "incomplete": False})
         order_costs = defaultdict(lambda: {"value": Decimal(0), "incomplete": False})
@@ -285,7 +304,12 @@ def register_stock_pro(api, db, access, apply_delta):
                 continue
             if location_ids and not ({move.get("location_id", DEFAULT_LOCATION), move.get("destination_id")} & location_ids):
                 continue
-            movements.append(movement_view(move, True))
+            movement_count += 1
+            if output == "csv":
+                movements.append(move)
+                continue
+            if len(movements) < 200:
+                movements.append(movement_view(move, True))
             if move.get("actor_id") and move.get("actor_name"):
                 actors[move["actor_id"]] = move["actor_name"]
             delta = Decimal(str(move["delta"]))
@@ -302,21 +326,6 @@ def register_stock_pro(api, db, access, apply_delta):
                     entry["incomplete"] = True
                 else:
                     entry["value"] -= delta * Decimal(str(move["unit_cost"]))
-        valuations = []
-        for p in products:
-            if p.get("stock_method") == "untracked":
-                continue
-            qty = sum(location_balance(p, loc) for loc in location_ids) if location_ids else Decimal(str(p["stock"]))
-            if not qty:
-                continue
-            average = p.get("stock_cost_basis")
-            valuations.append({"product_id": p["id"], "name": p["name"], "category": p.get("category"), "quantity": float(qty),
-                "unit": p.get("stock_unit"), "average": average, "value": str(money(qty * Decimal(average))) if average is not None else None})
-        if output == "valuation_csv":
-            return {"filename": "valorizacao-stock-pro.csv", "csv": csv_text(
-                ("Artigo", "Categoria", "Quantidade", "Unidade", "Custo médio", "Valor", "Estado"),
-                ((row["name"], row["category"], row["quantity"], row["unit"], row["average"], row["value"],
-                  "Custo incompleto" if row["value"] is None else "Valorizado") for row in valuations))}
         if output == "csv":
             return {"filename": "historico-stock-pro.csv", "csv": csv_text(
                 ("Data", "Artigo", "Tipo", "Movimento", "Unidade", "Saldo", "Origem", "Destino", "Fornecedor", "OS", "Responsável", "Motivo", "Custo unitário"),
@@ -332,7 +341,7 @@ def register_stock_pro(api, db, access, apply_delta):
             inventory.extend({"inventory": count["title"], "product": line["name"], "difference": line["difference"],
                 "unit": line.get("unit")} for line in count["lines"] if line["difference"] and
                 (not product_id or line["product_id"] == product_id))
-        return {"valuations": valuations, "movements": movements[:200], "movement_count": len(movements), "actors": actors,
+        return {"valuations": valuations, "movements": movements, "movement_count": movement_count, "actors": actors,
             "consumption": [{"name": name, "category": categories.get(pid), "unit": unit, **entry}
                 for (pid, name, unit), entry in
                 sorted(consumption.items(), key=lambda pair: pair[1]["quantity"], reverse=True)],

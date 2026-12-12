@@ -1,5 +1,5 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Image, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 

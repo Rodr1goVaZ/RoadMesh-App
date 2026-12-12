@@ -1,5 +1,5 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Platform, View, StyleProp, ImageStyle, Text, ImageResizeMode } from "react-native";
 import { API_BASE } from "@/src/core/http/api";
 import { session } from "@/src/core/auth/session";

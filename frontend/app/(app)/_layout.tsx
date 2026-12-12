@@ -1,5 +1,5 @@
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 import { Tabs, router, useSegments, Redirect } from "expo-router";
 import { View, useWindowDimensions } from "react-native";
 import { ModuleSwitch } from "@/src/shared/layout/ModuleSwitch";

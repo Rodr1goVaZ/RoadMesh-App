@@ -1,3 +1,4 @@
+import { isUpcoming } from "@/src/features/appointments/schedule";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import React from "react";
 import { View, Text, Pressable, useWindowDimensions } from "react-native";
@@ -23,7 +24,7 @@ function LegacyClientHome() {
   const appointments = useQuery({ queryKey: ["portal-appointments"], queryFn: () => api.get("/portal/appointments") });
   const vehicle = vehicles.data?.[0];
   const detail = useQuery({ queryKey: ["portal-vehicle", vehicle?.id], queryFn: () => api.get(`/portal/vehicles/${vehicle.id}`), enabled: !!vehicle?.id });
-  const upcoming = (appointments.data || []).filter((a: any) => ["agendada", "confirmada"].includes(a.status) && new Date(a.scheduled_at).getTime() > now).sort((a: any, b: any) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
+  const upcoming = (appointments.data || []).filter((item: any) => isUpcoming(item, now));
   const next = upcoming.find((a: any) => a.vehicle_id === vehicle?.id);
   const history = () => router.navigate("/(portal)/historico");
   return <AreaPage title="Início" testID="portal-home" back={false}>

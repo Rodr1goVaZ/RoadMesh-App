@@ -48,3 +48,13 @@ test('server failure is distinguished from invalid login credentials', async () 
   const invalid = client({}, async () => ({ ok: false, status: 401, text: async () => JSON.stringify({ detail: 'Credenciais inválidas' }) }));
   await assert.rejects(invalid.post('/auth/login', {}), /Credenciais inválidas/);
 });
+
+test('a cancelled search passes its signal to fetch and preserves the cancellation error', async () => {
+  const controller = new AbortController();
+  const api = client({ getFreshToken: async () => null, getSupport: async () => null }, async (_, options) => {
+    assert.equal(options.signal, controller.signal);
+    controller.abort();
+    throw options.signal.reason;
+  });
+  await assert.rejects(api.get('/clients?search=mar', controller.signal), { name: 'AbortError' });
+});

@@ -1,6 +1,6 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { ServiceMovementPanel } from "./ServiceMovementPanel";
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/src/core/http/api';

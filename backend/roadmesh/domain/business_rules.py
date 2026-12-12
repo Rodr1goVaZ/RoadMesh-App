@@ -51,18 +51,17 @@ def normalized_keys(collection,doc):
 
 
 async def prevent_duplicate(db, collection, doc, session, exclude=None):
-    tests = normalized_keys(collection,doc).items()
-    scope = {'workshop_id':doc['workshop_id']}
+    keys = normalized_keys(collection, doc)
+    doc.update(keys)
+    checks = [{key: value} for key, value in keys.items() if value]
+    if not checks:
+        return
+    scope = {'workshop_id': doc['workshop_id'], '$or': checks}
     if exclude:
-        scope['id'] = {'$ne':exclude}
-    for key,value in tests:
-        if not value:
-            doc[key] = None
-            continue
-        doc[key] = value
-        # Reads under the same transaction; unique indexes also protect concurrent writes.
-        if await db[collection].find_one({**scope,key:value},{'_id':0,'id':1},session=session):
-            raise HTTPException(409, 'Já existe um registo nesta oficina com este identificador ou com os mesmos dados.')
+        scope['id'] = {'$ne': exclude}
+    # The read stays in the transaction, with unique indexes protecting concurrent writes.
+    if await db[collection].find_one(scope, {'_id': 0, 'id': 1}, session=session):
+        raise HTTPException(409, 'Já existe um registo nesta oficina com este identificador ou com os mesmos dados.')
 
 
 async def validate_prices(db, access, user, items, session, previous=()):
@@ -72,15 +71,26 @@ async def validate_prices(db, access, user, items, session, previous=()):
         return (it.get('item_type'), it.get('product_id'), it.get('description'),
             Decimal(str(it.get('unit_price',0))), Decimal(str(it.get('vat_rate',23))))
     preserved = {key(it) for it in previous}
-    workshop = await db.workshops.find_one({'id':user['workshop_id']},{'_id':0},session=session)
-    for item in items:
-        item = item.model_dump() if hasattr(item,'model_dump') else item
-        if key(item) in preserved:
-            continue
+    lines = [item.model_dump() if hasattr(item, 'model_dump') else item for item in items]
+    changed = [line for line in lines if key(line) not in preserved]
+    product_ids = {line['product_id'] for line in changed if line.get('item_type') == 'peca' and line.get('product_id')}
+    products = {}
+    if product_ids:
+        rows = await db.products.find(
+            {'workshop_id': user['workshop_id'], 'id': {'$in': list(product_ids)}},
+            {'_id': 0, 'id': 1, 'sale_price': 1, 'vat_rate': 1}, session=session,
+        ).to_list(None)
+        products = {row['id']: row for row in rows}
+    workshop = {}
+    if any(line.get('item_type') == 'mao_de_obra' for line in changed):
+        workshop = await db.workshops.find_one(
+            {'id': user['workshop_id']}, {'_id': 0, 'labor_hour_rate': 1, 'labor_vat_rate': 1}, session=session,
+        ) or {}
+    for item in changed:
         if item.get('item_type') == 'mao_de_obra' and workshop.get('labor_hour_rate') is not None:
             price, vat = workshop['labor_hour_rate'], workshop.get('labor_vat_rate',23)
         elif item.get('item_type') == 'peca' and item.get('product_id'):
-            product = await db.products.find_one({'id':item['product_id'],'workshop_id':user['workshop_id']},{'_id':0},session=session)
+            product = products.get(item['product_id'])
             if not product:
                 raise HTTPException(404,'Produto não encontrado.')
             price, vat = product['sale_price'], product['vat_rate']

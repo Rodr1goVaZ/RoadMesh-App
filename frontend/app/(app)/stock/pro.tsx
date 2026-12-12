@@ -1,3 +1,4 @@
+import { useStockMode, useStockLocations, useProductSearch } from "@/src/features/inventory/queries";
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
@@ -5,14 +6,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasFeature } from "@/src/core/auth/company-features";
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { api } from "@/src/core/http/api";
-import { Article, parseQuantity, shareStockExport, StockMovement, stockRequestKey } from "@/src/features/inventory/stock";
+import { parseQuantity, shareStockExport, StockMovement, stockRequestKey } from "@/src/features/inventory/stock";
 import { AreaPage, Panel, QueryState, useAreaStyles } from "@/src/shared/layout/AreaUI";
 import { Button } from "@/src/shared/ui/Button";
 import { Feedback } from "@/src/shared/ui/Feedback";
 import { Input } from "@/src/shared/ui/Input";
 import { formatDateTime, formatEUR } from "@/src/shared/utils/format";
 
-type Location = { id: string; title: string; parent_id: string | null };
 type Balance = { id: string; name: string; quantity: number; unit?: string };
 type Need = { product_id: string; name: string; unit?: string; supplier?: string;
   stock: number; minimum: number; target: number | null; pending: number; suggestion: number | null };
@@ -53,13 +53,12 @@ export default function StockPro() {
   const [reportParams, setReportParams] = useState("");
   const request = useRef({ payload: "", key: "" });
 
-  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
+  const mode = useStockMode();
   const active = mode.data?.mode === "pro";
-  const locations = useQuery<Location[]>({ queryKey: ["stock-pro", "locations"], enabled: active, queryFn: () => api.get("/stock/pro/locations") });
+  const locations = useStockLocations(active);
   const balances = useQuery<Balance[]>({ queryKey: ["stock-pro", "balances", locationFilter], enabled: active && tab === "locations",
     queryFn: () => api.get(`/stock/pro/balances?location_id=${encodeURIComponent(locationFilter)}`) });
-  const products = useQuery<Article[]>({ queryKey: ["products", "pro", productSearch], enabled: active && manager,
-    queryFn: () => api.get(`/products?limit=20&search=${encodeURIComponent(productSearch)}`) });
+  const products = useProductSearch(productSearch, 20, active && manager && tab !== "replenishment");
   const needs = useQuery<Need[]>({ queryKey: ["stock-pro", "needs"], enabled: active && manager && tab === "replenishment",
     queryFn: () => api.get("/stock/pro/replenishment") });
   const orders = useQuery<{ id: string; number: string }[]>({

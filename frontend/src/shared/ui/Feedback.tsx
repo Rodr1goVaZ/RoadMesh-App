@@ -1,5 +1,4 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { Text } from "react-native";
 
 

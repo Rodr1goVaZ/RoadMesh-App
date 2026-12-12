@@ -157,8 +157,11 @@ def storage_failure(exc):
 
 
 def register_media_routes(api, db, access):
+    media_actor_access = Depends(access.media_actor)
+    media_file = File(...)
+
     @api.post("/media", status_code=201)
-    async def upload_media(file: UploadFile = File(...), user=Depends(access.media_actor)):
+    async def upload_media(file: UploadFile = media_file, user=media_actor_access):
         if user["role"] == "client":
             raise HTTPException(403, "Apenas a oficina pode carregar fotografias.")
         raw = await file.read(MAX_UPLOAD + 1)
@@ -179,7 +182,7 @@ def register_media_routes(api, db, access):
         return {"id": media_id, "size": len(image)}
 
     @api.get("/media/{media_id}")
-    async def download_media(media_id: str, user=Depends(access.media_actor)):
+    async def download_media(media_id: str, user=media_actor_access):
         scope = {"id": media_id}
         if user["role"] != "admin":
             scope["workshop_id"] = user["workshop_id"]

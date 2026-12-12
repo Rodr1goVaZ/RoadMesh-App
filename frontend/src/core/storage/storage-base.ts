@@ -1,3 +1,5 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 // Abstract base for the storage wrapper — shared types + helpers.
 // Concrete implementations live in index.ts (native) and index.web.ts (web).
 
@@ -29,15 +31,44 @@ export abstract class StorageBase {
     }
   }
 
-  abstract getItem<Fallback extends StorageItemValue>(
+  // General KV — backed by AsyncStorage.
+  // `fallback` is required and returned on any miss/parse error — a missing key looks identical to a stored `null`.
+  async getItem<Fallback extends StorageItemValue>(
     key: string,
     fallback: Fallback,
-  ): Promise<Fallback | null>;
-  abstract setItem<Value extends StorageItemValue>(
+  ): Promise<Fallback | null> {
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      return this.retrieve(raw, fallback);
+    } catch (e) {
+      this.warn("getItem", key, e);
+      return fallback;
+    }
+  }
+
+  async setItem<Value extends StorageItemValue>(
     key: string,
     value: Value,
-  ): Promise<boolean>;
-  abstract removeItem(key: string): Promise<boolean>;
+  ): Promise<boolean> {
+    try {
+      await AsyncStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      this.warn("setItem", key, e);
+      return false;
+    }
+  }
+
+  async removeItem(key: string): Promise<boolean> {
+    try {
+      await AsyncStorage.removeItem(key);
+      return true;
+    } catch (e) {
+      this.warn("removeItem", key, e);
+      return false;
+    }
+  }
+
   abstract secureGet<Fallback extends StorageItemValue>(
     key: string,
     fallback: Fallback,

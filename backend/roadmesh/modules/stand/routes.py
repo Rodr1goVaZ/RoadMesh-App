@@ -9,7 +9,7 @@ from pydantic import Field
 from roadmesh.core.access_control import StrictModel, identifier, timestamp
 from roadmesh.domain.business_rules import fingerprint, identity, money, prevent_duplicate
 from roadmesh.core.company_modules import require_module
-from roadmesh.infrastructure.database.integrity import transact
+from roadmesh.infrastructure.database.integrity import count_batch, tenant_filter as scope, transact
 
 
 class InventoryBody(StrictModel):
@@ -43,8 +43,7 @@ class SaleBody(StrictModel):
 
 
 def register_stand_routes(api, db, access):
-    def scope(user, **extra):
-        return {'workshop_id': user['workshop_id'], **extra}
+    stand_access = Depends(access.stand)
 
     async def manager(user, session=None):
         await require_module(db, user, 'stand', session)
@@ -67,21 +66,23 @@ def register_stand_routes(api, db, access):
             q['id'] = {'$ne': exclude}
         if await db.stand_inventory.find_one(q, {'_id': 0, 'id': 1}, session=session):
             raise HTTPException(409, 'Esta viatura já existe no inventário do Stand.')
-        existing = await db.vehicles.find_one(scope(user, plate_key=doc['plate_key']), {'_id': 0}, session=session)
         if body.vehicle_id:
             linked = await record('vehicles', user, body.vehicle_id, session)
             if identity(linked['license_plate']) != doc['plate_key']:
                 raise HTTPException(422, 'A matrícula não corresponde à viatura partilhada.')
             doc['vehicle_id'] = linked['id']
-        elif existing:
-            doc['vehicle_id'] = existing['id']
+        else:
+            existing = await db.vehicles.find_one(scope(user, plate_key=doc['plate_key']), {'_id': 0, 'id': 1}, session=session)
+            if existing:
+                doc['vehicle_id'] = existing['id']
         return doc
 
     @api.get('/stand/dashboard')
-    async def dashboard(user=Depends(access.stand)):
-        result = {status: await db.stand_inventory.count_documents(scope(user, status=status))
-                  for status in ('disponivel', 'reservado', 'vendido', 'retirado')}
-        result['leads'] = await db.stand_leads.count_documents(scope(user, status={'$ne': 'fechado'}))
+    async def dashboard(user=stand_access):
+        statuses = ('disponivel', 'reservado', 'vendido', 'retirado')
+        queries = [('stand_inventory', scope(user, status=status)) for status in statuses]
+        queries.append(('stand_leads', scope(user, status={'$ne': 'fechado'})))
+        result = dict(zip((*statuses, 'leads'), await count_batch(db, queries), strict=True))
         result['can_manage'] = await access.is_workshop_manager(user)
         if result['can_manage']:
             rows = await db.stand_sales.find(scope(user), {'_id': 0, 'amount': 1, 'purchase_price': 1}).to_list(None)
@@ -90,7 +91,7 @@ def register_stand_routes(api, db, access):
         return result
 
     @api.get('/stand/inventory')
-    async def inventory(search: str = '', status: str = '', limit: int = 1000, user=Depends(access.stand)):
+    async def inventory(search: str = '', status: str = '', limit: int = 1000, user=stand_access):
         if not 1 <= limit <= 1000:
             raise HTTPException(422, 'Paginação inválida.')
         q = scope(user)
@@ -105,14 +106,14 @@ def register_stand_routes(api, db, access):
         return await db.stand_inventory.find(q, fields).sort('created_at', -1).to_list(limit)
 
     @api.get('/stand/inventory/{rid}')
-    async def inventory_detail(rid: str, user=Depends(access.stand)):
+    async def inventory_detail(rid: str, user=stand_access):
         doc = await record('stand_inventory', user, rid)
         if not await access.is_workshop_manager(user):
             doc.pop('purchase_price', None)
         return doc
 
     @api.post('/stand/inventory', status_code=201)
-    async def create_inventory(body: InventoryBody, user=Depends(access.stand)):
+    async def create_inventory(body: InventoryBody, user=stand_access):
         async def operation(session):
             await manager(user, session)
             # Serialize identity insertion on MongoDB; SQL additionally has a unique key.
@@ -125,7 +126,7 @@ def register_stand_routes(api, db, access):
         return await transact(db, operation)
 
     @api.put('/stand/inventory/{rid}')
-    async def edit_inventory(rid: str, body: InventoryBody, user=Depends(access.stand)):
+    async def edit_inventory(rid: str, body: InventoryBody, user=stand_access):
         async def operation(session):
             await manager(user, session)
             old = await record('stand_inventory', user, rid, session)
@@ -141,7 +142,7 @@ def register_stand_routes(api, db, access):
         return await transact(db, operation)
 
     @api.get('/stand/leads')
-    async def leads(user=Depends(access.stand)):
+    async def leads(user=stand_access):
         rows = await db.stand_leads.find(scope(user), {'_id': 0}).sort('created_at', -1).to_list(1000)
         clients = {c['id']: c['name'] for c in await db.clients.find(scope(user, id={'$in': [r['client_id'] for r in rows]}), {'_id': 0, 'id': 1, 'name': 1}).to_list(1000)}
         vehicles = {v['id']: v['license_plate'] for v in await db.stand_inventory.find(scope(user, id={'$in': [r.get('inventory_id') for r in rows if r.get('inventory_id')]}), {'_id': 0, 'id': 1, 'license_plate': 1}).to_list(1000)}
@@ -166,20 +167,20 @@ def register_stand_routes(api, db, access):
         return await transact(db, operation)
 
     @api.post('/stand/leads', status_code=201)
-    async def create_lead(body: LeadBody, user=Depends(access.stand)):
+    async def create_lead(body: LeadBody, user=stand_access):
         return await save_lead(body, user)
 
     @api.put('/stand/leads/{rid}')
-    async def edit_lead(rid: str, body: LeadBody, user=Depends(access.stand)):
+    async def edit_lead(rid: str, body: LeadBody, user=stand_access):
         return await save_lead(body, user, rid)
 
     @api.get('/stand/sales')
-    async def sales(user=Depends(access.stand)):
+    async def sales(user=stand_access):
         await manager(user)
         return await db.stand_sales.find(scope(user), {'_id': 0}).sort('created_at', -1).to_list(1000)
 
     @api.post('/stand/sales', status_code=201)
-    async def sell(body: SaleBody, user=Depends(access.stand)):
+    async def sell(body: SaleBody, user=stand_access):
         async def operation(session):
             await manager(user, session)
             # Writes on the company serialize idempotency and shared vehicle identity.
@@ -221,6 +222,6 @@ def register_stand_routes(api, db, access):
         return await transact(db, operation)
 
     @api.get('/stand/history')
-    async def history(user=Depends(access.stand)):
+    async def history(user=stand_access):
         await manager(user)
         return await db.admin_support_audit.find(scope(user, action={'$regex': '^stand\\.'}), {'_id': 0}).sort('created_at', -1).to_list(1000)

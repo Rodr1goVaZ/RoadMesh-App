@@ -13,6 +13,8 @@ if os.environ.get("ROADMESH_DEMO") != "1" or os.environ.get("DB_NAME") != "roadm
 
 class DemoFiles(StaticFiles):
     async def get_response(self, path, scope):
+        if path in ("apple-touch-icon.png", "roadmesh-apple.png"):
+            path = "roadmesh-icon-v2.png"
         try:
             return await super().get_response(path, scope)
         except HTTPException as exc:

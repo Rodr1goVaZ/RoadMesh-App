@@ -9,7 +9,7 @@ import { AreaPage, QueryState } from '@/src/shared/layout/AreaUI';
 import { Button } from '@/src/shared/ui/Button';
 import { Input } from '@/src/shared/ui/Input';
 import { Feedback } from '@/src/shared/ui/Feedback';
-import { formatEUR } from '@/src/shared/utils/format';
+import { currentPeriod, formatEUR } from '@/src/shared/utils/format';
 
 import { AdminAnalytics, changeLabel, hours, monthNames, ServiceCompany } from '@/src/features/administration/admin-analytics';
 import { AdminTrendChart } from '@/src/features/administration/components/AdminTrendChart';
@@ -32,7 +32,7 @@ export default function AdminDashboard() {
   const c = theme.workspace;
   const s = useStyles();
 
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit' }).format(new Date());
+  const [today] = useState(currentPeriod);
   const [year, setYear] = useState(Number(today.slice(0, 4)));
   const [month, setMonth] = useState(Number(today.slice(5, 7)));
   const periodAnchor = useRef<View>(null);

@@ -1,14 +1,9 @@
-"""Consistent private backup of RoadMesh version 3 or 5 from confirmed staging."""
-import hashlib
-from datetime import datetime,timezone
-
+"""Consistent private backup of a supported RoadMesh schema from confirmed staging."""
 import psycopg
-from psycopg import sql
 
-from check_staging_connection import ROOT,staging_connection
-
-from schema_tables import BASE, BUSINESS, tables_for_version
-TABLES = BASE + BUSINESS
+from check_staging_connection import ROOT, staging_connection
+from schema_tables import tables_for_version
+from snapshots import save_snapshot, snapshot_query
 
 
 def main():
@@ -18,23 +13,9 @@ def main():
         version=conn.execute("SELECT obj_description('roadmesh'::regnamespace,'pg_namespace')").fetchone()[0]
         tables=tables_for_version(version)
         if actual!=set(tables):raise ValueError('Unexpected schema: incomplete backup refused')
-        pairs=[]
-        for name in tables:
-            pairs.extend([sql.Literal(name),sql.SQL("(SELECT COALESCE(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM {} t)").format(sql.Identifier('roadmesh',name))])
-        query=sql.SQL("""WITH snapshot AS (SELECT jsonb_build_object({}) AS tables)
-         SELECT jsonb_build_object('format','roadmesh-snapshot-v1','created_at',clock_timestamp(),
-          'timezone',current_setting('TimeZone'),'schema_version',obj_description('roadmesh'::regnamespace,'pg_namespace'),
-          'counts',(SELECT jsonb_object_agg(key,jsonb_array_length(value)) FROM jsonb_each(tables)),
-          'tables',tables)::text FROM snapshot""").format(sql.SQL(',').join(pairs))
-        raw=conn.execute(query).fetchone()[0]
-    target=ROOT/'.demo/backups'/('staging-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
-    target.mkdir(mode=0o700)
-    path=target/'snapshot.json'
-    path.write_text(raw+'\n');path.chmod(0o600)
-    checksum=hashlib.sha256(path.read_bytes()).hexdigest()
-    (target/'SHA256.txt').write_text(checksum+'  snapshot.json\n')
-    (target/'SHA256.txt').chmod(0o600)
-    print('Snapshot consistente guardado em privado em '+str(target.relative_to(ROOT)))
+        raw = conn.execute(snapshot_query(tables)).fetchone()[0]
+    path = save_snapshot(ROOT, 'staging-', raw)
+    print('Snapshot consistente guardado em privado em '+str(path.parent.relative_to(ROOT)))
     return path
 
 

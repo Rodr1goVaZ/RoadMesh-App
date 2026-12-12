@@ -3,7 +3,7 @@ import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvide
 import { useAuth } from "@/src/core/auth/AuthProvider";
 import { hasFeature } from "@/src/core/auth/company-features";
 import { goBack } from "@/src/shared/utils/navigation";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, ScrollView, Pressable, KeyboardAvoidingView, Platform } from "react-native";
 import { AppAlert as Alert } from "@/src/shared/utils/alerts";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

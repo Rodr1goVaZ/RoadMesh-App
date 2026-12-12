@@ -12,12 +12,10 @@ Para publicar na Vercel com Supabase, siga [guia Supabase](docs/guides/SUPABASE.
 - `frontend/src/features/`: funcionalidades de clientes, Oficina, Stand, portal e administração.
 - `backend/roadmesh/`: módulos, regras partilhadas e adaptadores de infraestrutura.
 - `docs/architecture/`: estrutura e regras de dependência; `docs/guides/`: instalação e testes.
-
-O exemplo independente foi retirado da árvore ativa e arquivado fora do repositório. Veja [estrutura e reutilização](docs/architecture/ESTRUTURA.md).
 - `backend/`: API, controlo de acessos, fotografias e PDFs.
 - `backend/tests/`: regressão da API e testes de concorrência/rollback.
 
-Ver [criação de empresas e publicação](docs/guides/EMPRESAS.md) para os campos, armazenamento e limpeza local.
+Ver [estrutura e reutilização](docs/architecture/ESTRUTURA.md) e [criação de empresas e publicação](docs/guides/EMPRESAS.md) para os campos, armazenamento e limpeza local.
 
 ## Desenvolvimento e demonstração local
 
@@ -151,11 +149,11 @@ Para testar uma API de teste já preparada, configure `EXPO_PUBLIC_BACKEND_URL`,
 - [Documentação do projeto](docs/PROJETO.md)
 - [Relatório de alterações, testes e condições de publicação](docs/ALTERACOES.md)
 
-A estrutura usa os mesmos projetos Vercel, com raízes backend/ e frontend/. A versão funcional com Stand exige o esquema 5 (migração 005); esta reestruturação não adiciona migrações.
+Os projetos Vercel mantêm as raízes `backend/` e `frontend/`. A API atual em PostgreSQL requer o esquema 8 ou superior. Para RaRo Stock Pro, use o esquema 9. Consulte a [sequência de migrações](docs/guides/SUPABASE.md#1-completar-o-sql).
 
 ## Empresas com Oficina e Stand
 
-A empresa pode usar Oficina, Stand ou ambos com um único login. Os módulos são configurados pela administração. A implementação PostgreSQL requer `backend/sql/005_company_modules_stand.sql` após 001–003 (004 continua opcional). **Aplicar e validar a migração antes de publicar este backend**. Empresas existentes mantêm Oficina por omissão. Ver [módulos, publicação e limites](docs/MODULOS-STAND.md).
+A empresa pode usar Oficina, Stand ou ambos com um único login. A administração configura os módulos. As empresas existentes mantêm Oficina por omissão. Ver [módulos, publicação e limites](docs/MODULOS-STAND.md).
 
 ## Planeamento e dependências externas
 
@@ -166,4 +164,3 @@ A empresa pode usar Oficina, Stand ou ambos com um único login. Os módulos sã
 - [Registo vivo de pesquisas, contactos e contratos](docs/PENDENCIAS-EXTERNAS.md).
 - [Estado real dos produtos locais e trabalho por concluir](docs/ESTADO-PRODUTOS.md).
 - [Análise pública de referência e proposta de produtos](docs/ANALISE-CARBOB-2026-11-08.md).
-- O catálogo local expandido usa a migração PostgreSQL 008, após 001–007. Não foi aplicada em serviços externos.

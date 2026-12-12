@@ -1,7 +1,7 @@
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
 import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useListState } from "@/src/shared/hooks/useListState";
-import React from "react";
 import { View, Text, FlatList, Pressable, TextInput, RefreshControl } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
@@ -18,10 +18,11 @@ export default function Clientes() {
   const paddingHorizontal = useWorkspacePadding();
 
   const insets = useSafeAreaInsets();
-  const [search, setSearch] = useListState("index-search", "");
+  const [search, setSearch] = useListState("clients-search", "");
+  const term = useDebouncedSearch(search);
   const { data = [], refetch, isRefetching } = useQuery({
-    queryKey: ["clients", search],
-    queryFn: () => api.get(`/clients?search=${encodeURIComponent(search)}`),
+    queryKey: ["clients", term],
+    queryFn: ({ signal }) => api.get(`/clients?search=${encodeURIComponent(term)}`, signal),
   });
 
   return (

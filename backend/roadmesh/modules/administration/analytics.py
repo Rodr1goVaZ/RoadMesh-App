@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field, model_validator
 
-from roadmesh.core.access_control import StrictModel, now, timestamp
+from roadmesh.core.access_control import StrictModel, now
 from roadmesh.modules.administration.ledger import register_ledger, save_month as save_service_month
 
 
@@ -104,15 +104,17 @@ def build_analytics(companies, year, month, today):
 
 
 def register_admin_analytics(api, db, access):
+    admin_access = Depends(access.admin)
+
     register_ledger(api, db, access)
     @api.get('/admin/dashboard/analytics')
-    async def analytics(year: int = Query(ge=2000, le=2100), month: int = Query(ge=1, le=12), account=Depends(access.admin)):
+    async def analytics(year: int = Query(ge=2000, le=2100), month: int = Query(ge=1, le=12), account=admin_access):
         companies = await db.workshops.find({}, {'_id': 0, 'id': 1, 'name': 1, 'status': 1,
                                                 'created_at': 1, 'archived_at': 1, 'platform_service_months': 1, 'monthly_fee': 1, 'support_hours': 1, 'subscription_effective_at': 1, 'updated_at': 1}).to_list(None)
         return build_analytics(companies, year, month, now().astimezone(ZoneInfo('Europe/Lisbon')).date())
 
     @api.put('/admin/workshops/{wid}/service-months/{year}/{month}')
-    async def save_month(wid: str, year: int, month: int, body: ServiceMonth, account=Depends(access.admin)):
+    async def save_month(wid: str, year: int, month: int, body: ServiceMonth, account=admin_access):
         if not 2000 <= year <= 2100 or not 1 <= month <= 12:
             raise HTTPException(422, 'Selecione um mês e um ano válidos.')
         key = period_key(year, month)

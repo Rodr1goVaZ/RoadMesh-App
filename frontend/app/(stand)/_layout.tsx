@@ -1,5 +1,4 @@
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { Stack, Redirect } from "expo-router";
 import { View, useWindowDimensions } from "react-native";
 import { useAuth, homeFor } from "@/src/core/auth/AuthProvider";

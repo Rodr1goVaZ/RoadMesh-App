@@ -1,9 +1,10 @@
+import { useStockMode, useStockLocations, useProductSearch } from "@/src/features/inventory/queries";
 
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";
-import { Article, parseQuantity, shareStockExport } from "@/src/features/inventory/stock";
+import { parseQuantity, shareStockExport } from "@/src/features/inventory/stock";
 import { AreaPage, Panel, QueryState, useAreaStyles } from "@/src/shared/layout/AreaUI";
 import { Button } from "@/src/shared/ui/Button";
 import { Feedback } from "@/src/shared/ui/Feedback";
@@ -27,11 +28,9 @@ export default function Inventories() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const list = useQuery<Inventory[]>({ queryKey: ["stock-inventories"], queryFn: () => api.get("/stock/inventories") });
-  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
-  const locations = useQuery<{ id: string; title: string }[]>({ queryKey: ["stock-pro", "locations"],
-    enabled: mode.data?.mode === "pro", queryFn: () => api.get("/stock/pro/locations") });
-  const products = useQuery<Article[]>({ queryKey: ["products", "inventory", search],
-    queryFn: () => api.get(`/products?limit=30&search=${encodeURIComponent(search)}`) });
+  const mode = useStockMode();
+  const locations = useStockLocations(mode.data?.mode === "pro");
+  const products = useProductSearch(search, 30);
   const record = list.data?.find(item => item.id === selected);
 
   async function execute(action: () => Promise<unknown>, success: string) {

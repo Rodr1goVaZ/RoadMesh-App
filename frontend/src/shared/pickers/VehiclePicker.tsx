@@ -1,6 +1,6 @@
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { normalizeIdentifier } from "@/src/shared/utils/validation";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, Pressable, ActivityIndicator } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";

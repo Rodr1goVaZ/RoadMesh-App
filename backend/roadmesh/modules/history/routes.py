@@ -10,6 +10,8 @@ RESOURCES={'stock':'stock_movements','payments':'financial_movements','receipts'
 
 
 def register_history(api,db,access):
+    workshop_access = Depends(access.workshop)
+
     async def scope_for(resource,user,product_id=None,work_order_id=None):
         collection=RESOURCES.get(resource)
         if not collection:
@@ -28,7 +30,7 @@ def register_history(api,db,access):
         return collection,scope
 
     @api.get('/history/{resource}/years')
-    async def years(resource: str,product_id: str | None=None,work_order_id: str | None=None,user=Depends(access.workshop)):
+    async def years(resource: str,product_id: str | None=None,work_order_id: str | None=None,user=workshop_access):
         collection,scope=await scope_for(resource,user,product_id,work_order_id)
         if getattr(db,'is_postgres',False) is True:
             return await db.history_years(collection,scope)
@@ -39,7 +41,7 @@ def register_history(api,db,access):
 
     @api.get('/history/{resource}')
     async def history(resource: str,year: int | None=None,skip: int=0,limit: int=50,
-            product_id: str | None=None,work_order_id: str | None=None,user=Depends(access.workshop)):
+            product_id: str | None=None,work_order_id: str | None=None,user=workshop_access):
         collection,scope=await scope_for(resource,user,product_id,work_order_id)
         if skip<0 or not 1<=limit<=200:
             raise HTTPException(422,'Paginação inválida.')

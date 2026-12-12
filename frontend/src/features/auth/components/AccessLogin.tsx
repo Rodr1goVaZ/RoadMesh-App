@@ -1,6 +1,6 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { isValidEmail } from "@/src/shared/utils/validation";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { useAuth, homeFor } from "@/src/core/auth/AuthProvider";

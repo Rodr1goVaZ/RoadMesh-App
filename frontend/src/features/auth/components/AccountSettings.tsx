@@ -1,5 +1,5 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Platform, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { useAuth } from "@/src/core/auth/AuthProvider";

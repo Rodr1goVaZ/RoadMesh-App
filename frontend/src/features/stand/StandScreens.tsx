@@ -1,6 +1,7 @@
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
 import { requireDecimal as number, parseDecimal } from "@/src/shared/utils/validation";
 import { ClientFields } from "@/src/features/clients/components/ClientFields";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text, View, useWindowDimensions } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ const inventoryStates = { disponivel: "Disponível", reservado: "Reservado", ven
 const leadStates = { novo: "Novo", contactado: "Contactado", interessado: "Interessado", fechado: "Fechado" };
 function useManager() { const { user, support } = useAuth(); return !!(user?.can_manage_workshop || support); }
 function useStandQuery(key: string, path: string, enabled = true) {
-  return useQuery({ queryKey: ["stand", key, path], queryFn: () => api.get(path), enabled });
+  return useQuery({ queryKey: ["stand", key, path], queryFn: ({ signal }) => api.get(path, signal), enabled });
 }
 function State({ query }: { query: ReturnType<typeof useStandQuery> }) { return <QueryState loading={query.isLoading} error={query.error} retry={query.refetch} testID="stand-query" />; }
 function Choices({ options, value, onChange }: { options: Record<string, string>; value: string; onChange: (value: string) => void }) {
@@ -55,7 +56,8 @@ export function StandInventory() {
   const areaStyles = useAreaStyles();
 
   const [search, setSearch] = useState(""); const [status, setStatus] = useState(""); const manage = useManager(); const wide = useWindowDimensions().width >= 900;
-  const query = useStandQuery("inventory", `/stand/inventory?search=${encodeURIComponent(search)}&status=${status}`);
+  const term = useDebouncedSearch(search);
+  const query = useStandQuery("inventory", `/stand/inventory?search=${encodeURIComponent(term)}&status=${status}`);
   return <AreaPage title="Viaturas do Stand" testID="stand-inventory" back={false}>
     <Input testID="stand-inventory-search" label="Pesquisar viaturas" placeholder="Matrícula, marca ou modelo" value={search} onChangeText={setSearch} />
     <Choices options={{ "": "Todas", ...inventoryStates }} value={status} onChange={setStatus} />
@@ -111,7 +113,8 @@ export function StandClients() {
 
   const qc = useQueryClient(); const [search, setSearch] = useState(""); const [newClient, setNewClient] = useState(false); const [leadOpen, setLeadOpen] = useState(false);
   const [editingClientId, setEditingClientId] = useState<string | null>(null);
-  const clients = useStandQuery("clients", `/clients?search=${encodeURIComponent(search)}`); const leads = useStandQuery("leads", "/stand/leads");
+  const term = useDebouncedSearch(search);
+  const clients = useStandQuery("clients", `/clients?search=${encodeURIComponent(term)}`); const leads = useStandQuery("leads", "/stand/leads");
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [client, setClient] = useState({ name: "", nif: "", email: "", phone: "", address: "" });
   const [lead, setLead] = useState<any>({ client_id: "", inventory_id: null, status: "novo", notes: "" }); const [clientLabel, setClientLabel] = useState(""); const [vehicleLabel, setVehicleLabel] = useState("");

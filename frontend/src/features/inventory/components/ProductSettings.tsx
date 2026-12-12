@@ -1,6 +1,6 @@
 import { parseDecimal as num } from "@/src/shared/utils/validation";
 import { saleFromMargin } from "@/src/features/finance/pricing";
-import React, { useState } from "react";
+import { useState } from "react";
 import { Switch, Text } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/src/core/http/api";

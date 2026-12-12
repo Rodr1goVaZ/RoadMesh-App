@@ -1,6 +1,5 @@
 import { StockAlerts } from "@/src/features/inventory/components/StockAlerts";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { View, Text, Pressable, useWindowDimensions } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";

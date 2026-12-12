@@ -22,7 +22,8 @@ async function request(path: string, options: RequestInit = {}) {
         ...(options.headers || {}),
       },
     });
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
     throw new Error("Não foi possível contactar o servidor. Verifica a ligação à Internet e tenta novamente dentro de instantes.");
   }
   const text = await res.text();
@@ -41,7 +42,7 @@ async function request(path: string, options: RequestInit = {}) {
 export const api = {
   upload: (data: FormData) => request("/media", { method: "POST", body: data }),
   uploadTo: (path: string, data: FormData) => request(path, { method: "POST", body: data }),
-  get: (p: string) => request(p),
+  get: (p: string, signal?: AbortSignal) => request(p, { signal }),
   post: (p: string, data: any) => request(p, { method: "POST", body: JSON.stringify(data) }),
   put: (p: string, data: any) => request(p, { method: "PUT", body: JSON.stringify(data) }),
   del: (p: string) => request(p, { method: "DELETE" }),

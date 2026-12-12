@@ -4,7 +4,7 @@ import os
 from contextlib import asynccontextmanager
 
 from conftest import API, checked
-from test_postgres import pg
+from test_postgres import pg as pg  # Re-export the shared pytest fixture.
 from test_integrity import order_payload
 
 
@@ -71,3 +71,16 @@ def test_metrics_list_keeps_search_status_and_admin_boundary(pg, platform_sessio
     assert companies
     assert all('test_' in c['name'].lower() and c['status'] == 'active' for c in companies)
     assert checked(platform_session.get(API+'/admin/workshops', params={'search': 'nonexistent-metrics-company-926394'})) == []
+
+
+def test_company_list_metrics_match_individual_details(platform_session, workshop_factory):
+    company = workshop_factory('TEST_Metrics_Batch')
+    session = company['session']
+    wid = company['user']['workshop_id']
+    order = checked(session.post(API+'/work-orders', json=order_payload(session, status='concluido')), 201)
+    for kind in ('fatura', 'fatura_recibo'):
+        checked(session.post(API+'/invoices', json={'work_order_id': order['id'], 'document_type': kind}), 201)
+    results = checked(platform_session.get(API+'/admin/workshops', params={'search': 'TEST_Metrics_Batch'}))
+    listed = next(row for row in results if row['id'] == wid)
+    detail = checked(platform_session.get(API+'/admin/workshops/'+wid))
+    assert listed['metrics'] == detail['metrics']

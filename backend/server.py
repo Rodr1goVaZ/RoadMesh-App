@@ -16,9 +16,9 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from motor.motor_asyncio import AsyncIOMotorClient
-from roadmesh.api.schemas import ClientIn, VehicleIn, WorkOrderItemIn, WorkOrderIn, ProductIn, ProductUpdateIn, OrderItemIn, PurchaseOrderIn, QuoteIn, InvoiceIn, PhotoIn, DamageIn
+from roadmesh.api.schemas import ClientIn, VehicleIn, WorkOrderIn, ProductIn, ProductUpdateIn, PurchaseOrderIn, QuoteIn, InvoiceIn, PhotoIn, DamageIn
 from pymongo import ReturnDocument
-from roadmesh.infrastructure.database.integrity import initialize_integrity, transact, revenue_pipeline
+from roadmesh.infrastructure.database.integrity import count_batch, initialize_integrity, revenue_pipeline, tenant_filter, transact
 from starlette.concurrency import run_in_threadpool
 from roadmesh.infrastructure.media.storage import storage_configuration, register_media_routes
 from roadmesh.infrastructure.documents.pdf import build_invoice_pdf
@@ -34,7 +34,7 @@ from roadmesh.modules.stand.routes import register_stand_routes
 from roadmesh.modules.products.routes import register_product_routes, initialize_products
 from roadmesh.domain.business_rules import prevent_duplicate, validate_prices, text, year_scope, fingerprint, sale_from_margin
 from roadmesh.modules.operations.stock import (
-    check_quantity, movement_view, product_view, register_stock, stock_state, validate_product_settings,
+    catalogue_scope, check_quantity, movement_view, product_view, register_stock, validate_product_settings,
 )
 from roadmesh.modules.operations.stock_pro import (
     DEFAULT_LOCATION, apply_cost, balance_update, register_stock_pro, require_stock_pro, is_stock_pro,
@@ -62,42 +62,6 @@ CurrentUser = Annotated[dict, Depends(access.workshop)]
 CompanyUser = Annotated[dict, Depends(access.company)]
 
 
-def tenant_filter(user: dict, extra: dict | None = None) -> dict:
-    f = {"workshop_id": user["workshop_id"]}
-    if extra:
-        f.update(extra)
-    return f
-
-
-# ----------------------------- models -----------------------------
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ----------------------------- auth -----------------------------
 register_auth_routes(api, access)
 
@@ -112,12 +76,14 @@ async def list_clients(user: CompanyUser, search: str = "", skip: int = 0, limit
         rx = {"$regex": re.escape(search), "$options": "i"}
         q["$or"] = [{"name": rx}, {"nif": rx}, {"phone": rx}, {"email": rx}]
     docs = await db.clients.find(q, {"_id": 0}).sort("name", 1).skip(skip).limit(limit).to_list(limit)
+    if not docs:
+        return docs
     counts = await db.vehicles.aggregate(
         [
             {"$match": tenant_filter(user, {"client_id": {"$in": [d["id"] for d in docs]}})},
             {"$group": {"_id": "$client_id", "count": {"$sum": 1}}},
         ]
-    ).to_list(len(docs) or 1)
+    ).to_list(len(docs))
     by_client = {row["_id"]: row["count"] for row in counts}
     for doc in docs:
         doc["vehicles_count"] = by_client.get(doc["id"], 0)
@@ -201,7 +167,9 @@ async def list_vehicles(user: CompanyUser, client_id: Optional[str] = None, sear
             return []
         q["license_plate"] = {"$regex": r"[\s-]*".join(re.escape(char) for char in normalized), "$options": "i"}
     docs = await db.vehicles.find(q, {"_id": 0}).sort("license_plate", 1).skip(skip).limit(limit).to_list(limit)
-    clients = await db.clients.find(tenant_filter(user, {"id": {"$in": [d["client_id"] for d in docs]}}), {"_id": 0, "id": 1, "name": 1}).to_list(1000)
+    if not docs:
+        return docs
+    clients = await db.clients.find(tenant_filter(user, {"id": {"$in": list({d["client_id"] for d in docs})}}), {"_id": 0, "id": 1, "name": 1}).to_list(1000)
     names = {c["id"]: c["name"] for c in clients}
     for vehicle in docs:
         vehicle["client_name"] = names.get(vehicle["client_id"], "")
@@ -312,23 +280,37 @@ async def validate_order_relations(data, user, session=None, previous_items=()):
     ):
         raise HTTPException(404, "Viatura não encontrada para este cliente")
     previous_products = {item.get("product_id") for item in previous_items}
+    products = {}
     for item in data.items:
-        if not item.product_id:
+        pid = item.product_id
+        if not pid:
             continue
-        if is_modular(user) and "inventory" not in enabled_features(user):
-            raise HTTPException(403, "Ative a gestão de stocks para usar produtos do inventário.")
-        product = await db.products.find_one_and_update(
-            tenant_filter(user, {"id": item.product_id}),
-            {"$inc": {"reference_revision": 1}},
-            projection={"_id": 0, "archived": 1, "stock_method": 1, "stock_precision": 1},
-            return_document=ReturnDocument.AFTER,
-            session=session,
-        )
-        if not product:
-            raise HTTPException(404, "Produto não encontrado nesta oficina")
-        if product.get("archived") and item.product_id not in previous_products:
-            raise HTTPException(409, "O artigo está arquivado.")
-        check_quantity(product, item.quantity)
+        if pid not in products:
+            if is_modular(user) and "inventory" not in enabled_features(user):
+                raise HTTPException(403, "Ative a gestão de stocks para usar produtos do inventário.")
+            # One transactional reference per product, even on repeated lines.
+            product = await db.products.find_one_and_update(
+                tenant_filter(user, {"id": pid}),
+                {"$inc": {"reference_revision": 1}},
+                projection={"_id": 0, "id": 1, "archived": 1, "stock_method": 1, "stock_precision": 1},
+                return_document=ReturnDocument.AFTER,
+                session=session,
+            )
+            if not product:
+                raise HTTPException(404, "Produto não encontrado nesta oficina")
+            if product.get("archived") and pid not in previous_products:
+                raise HTTPException(409, "O artigo está arquivado.")
+            products[pid] = product
+        check_quantity(products[pid], item.quantity)
+    return products
+
+
+def document_items(items):
+    return [
+        {"id": new_id(), **item.model_dump(),
+         "description": item.description.strip() or ("Mão de obra" if item.item_type == "mao_de_obra" else "Peça")}
+        for item in items
+    ]
 
 
 def compute_totals(items: list) -> dict:
@@ -405,11 +387,11 @@ async def next_yearly_number(user: dict, collection: str, field: str, prefix: st
 
 def stock_deltas(items: list) -> dict[str, float]:
     """Summarise the inventory impact of a work order's parts."""
-    deltas: dict[str, float] = {}
+    deltas: dict[str, Decimal] = {}
     for item in items:
         if item.get("item_type") == "peca" and item.get("product_id"):
             product_id = item["product_id"]
-            deltas[product_id] = Decimal(str(deltas.get(product_id, 0))) + Decimal(str(item.get("quantity", 0)))
+            deltas[product_id] = deltas.get(product_id, Decimal(0)) + Decimal(str(item.get("quantity", 0)))
     return {key:float(value) for key,value in deltas.items()}
 
 
@@ -472,12 +454,10 @@ async def apply_stock_delta(user: dict, product_id: str, delta, reason: str, ses
     return movement
 
 
-async def work_order_stock_target(user, items, status, session):
+def work_order_stock_target(items, status, products):
     target = stock_deltas(items)
     for product_id in list(target):
-        product = await db.products.find_one(tenant_filter(user, {"id": product_id}), {"_id": 0}, session=session)
-        if not product:
-            raise HTTPException(404, "Artigo não encontrado nesta oficina.")
+        product = products[product_id]
         method = product.get("stock_method")
         if method == "untracked":
             target.pop(product_id)
@@ -527,6 +507,8 @@ async def _enrich_wo(wo: dict, session=None) -> dict:
 
 
 async def enrich_work_orders(docs: list, user: dict) -> list:
+    if not docs:
+        return docs
     clients = await db.clients.find(
         tenant_filter(user, {"id": {"$in": list({d["client_id"] for d in docs})}}), {"_id": 0, "id": 1, "name": 1}
     ).to_list(None)
@@ -590,9 +572,9 @@ async def create_wo(data: WorkOrderIn, user: CurrentUser):
                 previous.pop("request_hash", None)
                 return await _enrich_wo(previous, session=session)
         await validate_prices(db,access,user,data.items,session)
-        await validate_order_relations(data, user, session=session)
+        products = await validate_order_relations(data, user, session=session)
         number = await next_work_order_number(user, session=session)
-        items = [{"id": new_id(), **it.model_dump(), "description":it.description.strip() or ("Mão de obra" if it.item_type == "mao_de_obra" else "Peça")} for it in data.items]
+        items = document_items(data.items)
         totals = compute_totals(items)
         doc = {
             "id": new_id(),
@@ -611,7 +593,7 @@ async def create_wo(data: WorkOrderIn, user: CurrentUser):
             "updated_at": now_iso(),
             "completed_at": now_iso() if data.status == "concluido" else None,
         }
-        doc["stock_applied"] = await work_order_stock_target(user, items, data.status, session)
+        doc["stock_applied"] = work_order_stock_target(items, data.status, products)
         if data.idempotency_key:
             doc.update(request_key=data.idempotency_key, request_hash=digest)
         await db.work_orders.insert_one(doc, session=session)
@@ -645,8 +627,8 @@ async def update_wo(wo_id: str, data: WorkOrderIn, user: CurrentUser):
         ):
             raise HTTPException(409, "Esta OS já tem documentos emitidos e não pode ser alterada")
         await validate_prices(db,access,user,data.items,session,existing.get("items",[]))
-        await validate_order_relations(data, user, session=session, previous_items=existing.get("items", []))
-        items = [{"id": new_id(), **it.model_dump(), "description":it.description.strip() or ("Mão de obra" if it.item_type == "mao_de_obra" else "Peça")} for it in data.items]
+        products = await validate_order_relations(data, user, session=session, previous_items=existing.get("items", []))
+        items = document_items(data.items)
         totals = compute_totals(items)
         upd = {
             "client_id": data.client_id,
@@ -660,7 +642,7 @@ async def update_wo(wo_id: str, data: WorkOrderIn, user: CurrentUser):
             **totals,
             "updated_at": now_iso(),
         }
-        upd["stock_applied"] = await work_order_stock_target(user, items, data.status, session)
+        upd["stock_applied"] = work_order_stock_target(items, data.status, products)
         upd["completed_at"] = (existing.get("completed_at") or now_iso()) if data.status == "concluido" else None
         change = {"$set": upd}
         if existing["status"] != data.status:
@@ -670,7 +652,7 @@ async def update_wo(wo_id: str, data: WorkOrderIn, user: CurrentUser):
             await access.audit(user, "work_order.reopened" if reopening else "work_order.status_changed",
                 user["workshop_id"], wo_id, details=event, session=session)
         await db.work_orders.update_one(tenant_filter(user, {"id": wo_id}), change, session=session)
-        previous = existing.get("stock_applied", stock_deltas(existing.get("items", [])))
+        previous = existing["stock_applied"] if "stock_applied" in existing else stock_deltas(existing.get("items", []))
         await reconcile_work_order_stock(user, wo_id, existing["number"], previous, upd["stock_applied"], session)
         return {"ok": True}
 
@@ -690,7 +672,7 @@ async def delete_wo(wo_id: str, user: CurrentUser):
         ):
             raise HTTPException(409, "Esta OS já tem documentos emitidos e não pode ser apagada")
         await db.work_orders.delete_one(tenant_filter(user, {"id": wo_id}), session=session)
-        previous = existing.get("stock_applied", stock_deltas(existing.get("items", [])))
+        previous = existing["stock_applied"] if "stock_applied" in existing else stock_deltas(existing.get("items", []))
         await reconcile_work_order_stock(user, wo_id, existing["number"], previous, {}, session)
         await access.audit(user, "work_order.deleted", user["workshop_id"], wo_id,
             details={"previous_status": existing["status"], "snapshot": existing}, session=session)
@@ -705,23 +687,14 @@ async def list_products(user: CurrentUser, search: str = "", category: Optional[
         supplier: str | None = None, archived: bool = False, low: bool = False, skip: int = 0, limit: int = 2000):
     if skip < 0 or not 1 <= limit <= 2000:
         raise HTTPException(422, "Paginação inválida.")
-    q = tenant_filter(user, {"archived": True if archived else {"$ne": True}})
-    if supplier:
-        q["supplier"] = supplier
+    q = catalogue_scope(user, category=None if category == "todos" else category, supplier=supplier, search=search,
+                        status="archived" if archived else "active", low=low)
     if barcode is not None:
         from roadmesh.domain.business_rules import identity
         q["barcode_key"] = identity(barcode)
-    if category and category != "todos":
-        q["category"] = category
-    if search:
-        rx = {"$regex": re.escape(search), "$options": "i"}
-        q["$or"] = [{key: rx} for key in ("name", "reference", "manufacturer_reference", "barcode", "supplier")]
     manager = await access.is_workshop_manager(user)
     cursor = db.products.find(q, {"_id": 0}).sort([("name", 1), ("id", 1)])
-    if low:
-        rows = [p for p in await cursor.to_list(None) if stock_state(p) in {"low", "empty"}][skip:skip + limit]
-    else:
-        rows = await cursor.skip(skip).limit(limit).to_list(limit)
+    rows = await cursor.skip(skip).limit(limit).to_list(limit)
     return [product_view(p, manager) for p in rows]
 
 
@@ -1017,13 +990,15 @@ async def list_quotes(user: CurrentUser, year: int | None = None, skip: int = 0,
     if skip < 0 or not 1 <= limit <= 1000:
         raise HTTPException(422,"Paginação inválida.")
     docs = await db.quotes.find({**tenant_filter(user),**year_scope(year)}, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+    if not docs:
+        return docs
     workshop = await db.workshops.find_one({"id": user["workshop_id"]}, {"_id": 0, "name": 1})
     clients = await db.clients.find(
-        tenant_filter(user, {"id": {"$in": [d["client_id"] for d in docs]}}),
+        tenant_filter(user, {"id": {"$in": list({d["client_id"] for d in docs})}}),
         {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1},
     ).to_list(None)
     vehicles = await db.vehicles.find(
-        tenant_filter(user, {"id": {"$in": [d["vehicle_id"] for d in docs]}}),
+        tenant_filter(user, {"id": {"$in": list({d["vehicle_id"] for d in docs})}}),
         {"_id": 0, "id": 1, "license_plate": 1, "make": 1, "model": 1},
     ).to_list(None)
     by_client, by_vehicle = {c["id"]: c for c in clients}, {v["id"]: v for v in vehicles}
@@ -1044,23 +1019,9 @@ async def create_quote(data: QuoteIn, user: CurrentUser):
     async def operation(session):
         await validate_prices(db,access,user,data.items,session)
         await validate_order_relations(data, user, session=session)
-        if not await db.clients.find_one_and_update(
-            tenant_filter(user, {"id": data.client_id}),
-            {"$inc": {"reference_revision": 1}},
-            projection={"_id": 0, "id": 1},
-            session=session,
-        ):
-            raise HTTPException(404, "Cliente não encontrado")
-        if not await db.vehicles.find_one_and_update(
-            tenant_filter(user, {"id": data.vehicle_id, "client_id": data.client_id}),
-            {"$inc": {"reference_revision": 1}},
-            projection={"_id": 0, "id": 1},
-            session=session,
-        ):
-            raise HTTPException(404, "Viatura não encontrada para este cliente")
         if not data.items:
             raise HTTPException(422, "Adicione pelo menos uma linha ao orçamento")
-        items = [{"id": new_id(), **it.model_dump(), "description":it.description.strip() or ("Mão de obra" if it.item_type == "mao_de_obra" else "Peça")} for it in data.items]
+        items = document_items(data.items)
         totals = compute_totals(items)
         doc = {
             "id": new_id(),
@@ -1130,7 +1091,7 @@ async def convert_quote_to_wo(qid: str, user: CurrentUser):
             "completed_at": None,
             "quote_id": qid,
         }
-        await validate_order_relations(
+        products = await validate_order_relations(
             WorkOrderIn(client_id=q["client_id"], vehicle_id=q["vehicle_id"], items=q["items"]), user, session=session
         )
         await db.quotes.update_one(
@@ -1138,7 +1099,7 @@ async def convert_quote_to_wo(qid: str, user: CurrentUser):
             {"$set": {"converted_work_order_id": wo["id"], "updated_at": now_iso()}},
             session=session,
         )
-        wo["stock_applied"] = await work_order_stock_target(user, wo["items"], wo["status"], session)
+        wo["stock_applied"] = work_order_stock_target(wo["items"], wo["status"], products)
         await db.work_orders.insert_one(wo, session=session)
         await reconcile_work_order_stock(user, wo["id"], wo["number"], {}, wo["stock_applied"], session)
         wo.pop("_id", None)
@@ -1254,33 +1215,39 @@ async def invoice_pdf(invoice_id: str, user: CurrentUser):
 # ----------------------------- dashboard -----------------------------
 @api.get("/dashboard")
 async def dashboard(user: CurrentUser):
+    f = tenant_filter(user)
     if is_modular(user):
         modules = enabled_features(user)
+        metrics = {
+            "inventory": [("products", "products", f), ("orders", "purchase_orders", {**f, "status": {"$nin": ["cancelada", "recebida"]}})],
+            "customer_database": [("clients", "clients", f), ("vehicles", "vehicles", f)],
+            "service_orders": [("services", "work_orders", f)],
+            "vehicle_reception": [("photos", "photos", f), ("damages", "damages", f)],
+            "appointments": [("appointments", "appointments", {**f, "status": {"$nin": ["cancelada", "concluida"]}})],
+            "quotes": [("records", "quotes", f)],
+            "invoicing": [("records", "invoices", f)],
+            "payments": [("records", "financial_movements", f)],
+        }
         summary = {}
-        f = tenant_filter(user)
-        if "inventory" in modules:
-            summary["inventory"] = {"products": await db.products.count_documents(f), "orders": await db.purchase_orders.count_documents({**f, "status": {"$nin": ["cancelada", "recebida"]}})}
-        if "customer_database" in modules:
-            summary["customer_database"] = {"clients": await db.clients.count_documents(f), "vehicles": await db.vehicles.count_documents(f)}
-        if "service_orders" in modules:
-            summary["service_orders"] = {"services": await db.work_orders.count_documents(f)}
-        if "vehicle_reception" in modules:
-            summary["vehicle_reception"] = {"photos": await db.photos.count_documents(f), "damages": await db.damages.count_documents(f)}
-        if "appointments" in modules:
-            summary["appointments"] = {"appointments": await db.appointments.count_documents({**f, "status": {"$nin": ["cancelada", "concluida"]}})}
-        for key, collection in (("quotes", "quotes"), ("invoicing", "invoices"), ("payments", "financial_movements")):
-            if key in modules:
-                summary[key] = {"records": await db[collection].count_documents(f)}
-        if "reports" in modules:
-            summary["reports"] = {"modules": len(modules)}
+        keys, queries = [], []
         for module in modules:
-            if module not in summary:
-                summary[module] = {"records": await db.product_records.count_documents({**f, "module": module, "status": {"$ne": "arquivada"}})}
+            if module == "reports":
+                summary[module] = {"modules": len(modules)}
+                continue
+            summary[module] = {}
+            fallback = [("records", "product_records", {**f, "module": module, "status": {"$ne": "arquivada"}})]
+            for key, collection, scope in metrics.get(module, fallback):
+                keys.append((module, key))
+                queries.append((collection, scope))
+        for (module, key), count in zip(keys, await count_batch(db, queries), strict=True):
+            summary[module][key] = count
         return {"enabled_modules": modules, "module_summary": summary}
-    f = tenant_filter(user)
-    total = await db.work_orders.count_documents(f)
-    em_rep = await db.work_orders.count_documents({**f, "status": {"$in": ["entrada", "diagnostico"]}})
-    aguarda = await db.work_orders.count_documents({**f, "status": "aguardando_pecas"})
+
+    total, em_rep, aguarda = await count_batch(db, [
+        ("work_orders", f),
+        ("work_orders", {**f, "status": {"$in": ["entrada", "diagnostico"]}}),
+        ("work_orders", {**f, "status": "aguardando_pecas"}),
+    ])
     # month invoicing
     start_month = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
     revenue = await db.invoices.aggregate(revenue_pipeline(f, since=start_month)).to_list(1)
@@ -1298,9 +1265,6 @@ async def dashboard(user: CurrentUser):
         },
         "recent_work_orders": recent,
     }
-
-
-# ----------------------------- seed demo -----------------------------
 
 
 # ----------------------------- health -----------------------------

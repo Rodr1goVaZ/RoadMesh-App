@@ -1,4 +1,3 @@
-import React from "react";
 import { Input } from "@/src/shared/ui/Input";
 
 export type ClientFieldsValue = { name: string; nif: string; phone: string; email: string; address: string };

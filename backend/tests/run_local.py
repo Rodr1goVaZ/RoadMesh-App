@@ -74,6 +74,38 @@ def wait_for(predicate, process, name):
     raise RuntimeError(f"{name} did not become ready within 45 seconds")
 
 
+def stop_process(process):
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def run_api_suite(process, env, pytest_args, log_path):
+    """Authenticate against the freshly created local API before running tests."""
+    api = env["EXPO_PUBLIC_BACKEND_URL"] + "/api"
+    wait_for(lambda: requests.get(api + "/", timeout=1).status_code == 200, process, "API")
+    email, temporary = env["BOOTSTRAP_ADMIN_EMAIL"], env["BOOTSTRAP_ADMIN_PASSWORD"]
+    login = requests.post(api + "/auth/admin/login", json={"email": email, "password": temporary}, timeout=10)
+    login.raise_for_status()
+    password = secrets.token_urlsafe(24)
+    response = requests.post(
+        api + "/auth/change-password",
+        headers={"Authorization": "Bearer " + login.json()["access_token"]},
+        json={"current_password": temporary, "new_password": password}, timeout=10,
+    )
+    response.raise_for_status()
+    env.update(TEST_ADMIN_EMAIL=email, TEST_ADMIN_PASSWORD=password)
+    result = subprocess.call([sys.executable, "-m", "pytest", "tests", *pytest_args], cwd=ROOT, env=env)
+    if result:
+        print(log_path.read_text(errors="replace")[-20000:], file=sys.stderr)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mongod", default=shutil.which("mongod"))
@@ -118,18 +150,7 @@ def main():
                 wait_for(lambda: mongo.admin.command("hello").get("isWritablePrimary"), mongod, "MongoDB primary")
                 api_process = subprocess.Popen([sys.executable, "-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", str(api_port), "--no-access-log"], cwd=ROOT, env=env, stdout=api_log, stderr=subprocess.STDOUT)
                 processes.append(api_process)
-                api = env["EXPO_PUBLIC_BACKEND_URL"] + "/api"
-                wait_for(lambda: requests.get(api + "/", timeout=1).status_code == 200, api_process, "API")
-                response = requests.post(api + "/auth/admin/login", json={"email": env["BOOTSTRAP_ADMIN_EMAIL"], "password": env["BOOTSTRAP_ADMIN_PASSWORD"]}, timeout=10)
-                response.raise_for_status()
-                new_password = secrets.token_urlsafe(24)
-                response = requests.post(api + "/auth/change-password", headers={"Authorization": "Bearer " + response.json()["access_token"]}, json={"current_password": env["BOOTSTRAP_ADMIN_PASSWORD"], "new_password": new_password}, timeout=10)
-                response.raise_for_status()
-                env.update(TEST_ADMIN_EMAIL=env["BOOTSTRAP_ADMIN_EMAIL"], TEST_ADMIN_PASSWORD=new_password)
-                result = subprocess.call([sys.executable, "-m", "pytest", "tests", *pytest_args], cwd=ROOT, env=env)
-                if result:
-                    print((temp / "api.log").read_text(), file=sys.stderr)
-                return result
+                return run_api_suite(api_process, env, pytest_args, temp / "api.log")
         except Exception:
             for name in ("api.log", "mongo.log"):
                 if (temp / name).exists():
@@ -138,12 +159,7 @@ def main():
         finally:
             mongo.close()
             for process in reversed(processes):
-                process.terminate()
-                try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                stop_process(process)
             storage.shutdown()
             storage.server_close()
 

@@ -123,8 +123,10 @@ async def save_month(db, access, wid, key, body, account):
 
 
 def register_ledger(api, db, access):
+    admin_access = Depends(access.admin)
+
     @api.get('/admin/workshops/{wid}/service-months/{year}/{month}/movements')
-    async def movements(wid: str, year: int, month: int, account=Depends(access.admin)):
+    async def movements(wid: str, year: int, month: int, account=admin_access):
         if not 2000 <= year <= 2100 or not 1 <= month <= 12:
             raise HTTPException(422, 'Período inválido.')
         company = await db.workshops.find_one({'id': wid}, {'_id': 0, 'platform_service_months': 1})
@@ -136,7 +138,7 @@ def register_ledger(api, db, access):
         return {'movements': entries, 'legacy_unimported': bool(not period and company.get('platform_service_months', {}).get(key))}
 
     @api.post('/admin/workshops/{wid}/service-months/{year}/{month}/movements', status_code=201)
-    async def create_movement(wid: str, year: int, month: int, body: MovementBody, account=Depends(access.admin)):
+    async def create_movement(wid: str, year: int, month: int, body: MovementBody, account=admin_access):
         if not 2000 <= year <= 2100 or not 1 <= month <= 12:
             raise HTTPException(422, 'Período inválido.')
         key = f'{year:04d}-{month:02d}'

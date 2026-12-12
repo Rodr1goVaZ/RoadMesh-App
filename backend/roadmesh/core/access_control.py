@@ -250,6 +250,8 @@ class Access:
 
 
 def register_auth_routes(api, access):
+    identity_access = Depends(access.identity)
+
     from roadmesh.core.account_profile import register_account_routes
     register_account_routes(api, access)
 
@@ -285,17 +287,17 @@ def register_auth_routes(api, access):
         raise HTTPException(403, "As contas de oficina são criadas pela administração RoadMesh.")
 
     @api.get("/auth/me")
-    async def me(account=Depends(access.identity)):
+    async def me(account=identity_access):
         return await access.public(account)
 
     @api.post("/auth/refresh")
-    async def refresh(account=Depends(access.identity)):
+    async def refresh(account=identity_access):
         if account["_session_exp"] <= int(now().timestamp()):
             raise HTTPException(401, "Sessão expirada. Entre novamente.")
         return {"access_token": access.token(account), "token_type": "bearer"}
 
     @api.post("/auth/change-password")
-    async def change_password(body: PasswordBody, account=Depends(access.identity)):
+    async def change_password(body: PasswordBody, account=identity_access):
         if not await run_in_threadpool(verify_password, body.current_password, account["password_hash"]):
             raise HTTPException(400, "A palavra-passe atual não está correta.")
         if body.current_password == body.new_password:
@@ -307,7 +309,7 @@ def register_auth_routes(api, access):
         return {"access_token": access.token(account), "token_type": "bearer", "user": await access.public(account)}
 
     @api.post("/auth/logout")
-    async def logout(account=Depends(access.identity)):
+    async def logout(account=identity_access):
         await access.db.revoked_sessions.update_one({"jti": account["_session_id"]}, {"$set": {"jti": account["_session_id"], "expires_at": datetime.fromtimestamp(account["_session_exp"], timezone.utc)}}, upsert=True)
         await access.db.support_sessions.delete_many({"actor_id": account["id"]})
         return {"ok": True}

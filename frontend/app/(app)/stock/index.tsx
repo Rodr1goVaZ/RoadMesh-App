@@ -1,3 +1,5 @@
+import { useStockMode, useStockOverview } from "@/src/features/inventory/queries";
+import { useDebouncedSearch } from "@/src/shared/hooks/useDebouncedSearch";
 import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme, createThemedStyles } from "@/src/shared/theme/ThemeProvider";
 import { useListState } from "@/src/shared/hooks/useListState";
@@ -13,7 +15,7 @@ import { EmptyState } from "@/src/shared/ui/EmptyState";
 import { formatEUR } from "@/src/shared/utils/format";
 
 import { useAuth } from "@/src/core/auth/AuthProvider";
-import { Article, quantityLabel, shareStockExport, stateLabels, StockMovement } from "@/src/features/inventory/stock";
+import { Article, quantityLabel, shareStockExport, stateLabels } from "@/src/features/inventory/stock";
 import { Metrics, QueryState } from "@/src/shared/layout/AreaUI";
 import { Button } from "@/src/shared/ui/Button";
 import { Feedback } from "@/src/shared/ui/Feedback";
@@ -33,8 +35,8 @@ function Products({ initialAlerts }: { initialAlerts: boolean }) {
 
   const insets = useSafeAreaInsets();
   const paddingHorizontal = useWorkspacePadding();
-  const [search, setSearch] = useListState("index-search", "");
-  const [cat, setCat] = useListState("index-cat", "todos");
+  const [search, setSearch] = useListState("stock-search", "");
+  const [cat, setCat] = useListState("stock-category", "todos");
   const { user, support } = useAuth();
   const manager = !!(user?.can_manage_workshop || support);
   const [page, setPage] = React.useState(0);
@@ -43,11 +45,14 @@ function Products({ initialAlerts }: { initialAlerts: boolean }) {
   const [supplier, setSupplier] = React.useState("");
   const [exportError, setExportError] = React.useState("");
   const [exporting, setExporting] = React.useState(false);
-  const mode = useQuery<{ mode: "basic" | "pro" }>({ queryKey: ["stock-mode"], queryFn: () => api.get("/stock/mode") });
-  const overview = useQuery<{ active: number; low: number; empty: number; recent: StockMovement[] }>({ queryKey: ["stock-overview"], queryFn: () => api.get("/stock/overview") });
+  const mode = useStockMode();
+  const overview = useStockOverview();
+  const filters = `search=${encodeURIComponent(search)}&category=${encodeURIComponent(cat)}&supplier=${encodeURIComponent(supplier)}`;
+  const terms = useDebouncedSearch(filters);
   const { data = [], refetch, isRefetching, error, isLoading } = useQuery<Article[]>({
-    queryKey: ["products", search, cat, supplier, archived, low, page],
-    queryFn: () => api.get(`/products?search=${encodeURIComponent(search)}&category=${encodeURIComponent(cat)}&supplier=${encodeURIComponent(supplier)}&archived=${archived}&low=${low}&skip=${page * PAGE}&limit=${PAGE}`),
+    queryKey: ["products", "list", terms, archived, low, page],
+    enabled: filters === terms,
+    queryFn: ({ signal }) => api.get(`/products?${terms}&archived=${archived}&low=${low}&skip=${page * PAGE}&limit=${PAGE}`, signal),
   });
 
   return (
@@ -101,8 +106,8 @@ function Products({ initialAlerts }: { initialAlerts: boolean }) {
           <QueryState loading={isLoading} error={error} retry={refetch} testID="stock-list-query" />
         </View>}
         ListFooterComponent={(page > 0 || data.length === PAGE) ? <View style={{ flexDirection: "row", gap: 8 }}>
-          <Button title="Anterior" fullWidth={false} variant="secondary" disabled={!page} onPress={() => setPage(page - 1)} />
-          <Button title="Seguinte" fullWidth={false} variant="secondary" disabled={data.length < PAGE} onPress={() => setPage(page + 1)} />
+          <Button title="Anterior" fullWidth={false} variant="secondary" disabled={!page || filters !== terms} onPress={() => setPage(page - 1)} />
+          <Button title="Seguinte" fullWidth={false} variant="secondary" disabled={data.length < PAGE || filters !== terms} onPress={() => setPage(page + 1)} />
         </View> : null}
         keyExtractor={(x: any) => x.id}
         contentContainerStyle={{ paddingTop: spacing.lg, paddingHorizontal, gap: 10, paddingBottom: 100 }}

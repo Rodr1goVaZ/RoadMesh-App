@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text } from "react-native";
 import { Redirect, router } from "expo-router";
 import { homeFor, useAuth } from "@/src/core/auth/AuthProvider";

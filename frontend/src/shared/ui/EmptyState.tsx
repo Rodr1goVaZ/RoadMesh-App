@@ -1,5 +1,4 @@
 import { createThemedStyles } from "@/src/shared/theme/ThemeProvider";
-import React from "react";
 import { View, Text } from "react-native";
 
 import { Button } from "@/src/shared/ui/Button";

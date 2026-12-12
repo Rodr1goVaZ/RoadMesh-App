@@ -2,7 +2,7 @@ import { useWorkspacePadding } from "@/src/shared/theme/workspace";
 import { useAppTheme } from "@/src/shared/theme/ThemeProvider";
 import { saleFromMargin } from "@/src/features/finance/pricing";
 import { goBack } from "@/src/shared/utils/navigation";
-import React, { useState } from "react";
+import { useState } from "react";
 import { View, Text, ScrollView, KeyboardAvoidingView, Platform } from "react-native";
 import { AppAlert as Alert } from "@/src/shared/utils/alerts";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
